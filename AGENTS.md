@@ -42,7 +42,7 @@ ipod_rockbox/            outer git repo (branch main)
 ├── rockbox/             upstream source, its OWN git repo (ignored by the outer repo)
 │                        cloned from https://github.com/Rockbox/rockbox (git.rockbox.org returns 403 to git)
 │                        branch `custom` from tag v4.0-final (e094c599f, 2025-03-30)
-├── patches/             (planned) `git format-patch v4.0-final..custom` exports, versioned here
+├── patches/             `git -C rockbox format-patch -o ../patches v4.0-final..custom` exports, versioned here
 ├── toolchain/           (ignored) cross-compiler, RBDEV_PREFIX for tools/rockboxdev.sh
 ├── build/               (ignored) target build dir for ipodvideo
 ├── build-sim/           (ignored) simulator build dir
@@ -55,20 +55,36 @@ become a submodule pointing to a fork.
 
 ## Build (Arch Linux host)
 
-- Toolchain: `arm-elf-eabi-gcc 4.9.4` + binutils 2.26.1, built with
-  `RBDEV_PREFIX=$PWD/toolchain rockbox/tools/rockboxdev.sh` (choose `a` = ARM).
-  Add `toolchain/bin` to `PATH` before configuring.
-- Target build: `mkdir build && cd build && ../rockbox/tools/configure --target=ipodvideo --type=n --ram=64`
-  then `make -j$(nproc) && make zip` → `rockbox.zip` (contains `.rockbox/`).
-- Simulator: same, but `--type=s`.
+Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
+
+- Toolchain (**already built**, in `toolchain/bin`): `arm-elf-eabi-gcc 4.9.4` + binutils 2.26.1.
+  Built without workarounds using:
+  `RBDEV_PREFIX=$PWD/toolchain RBDEV_DOWNLOAD=$PWD/toolchain/_dl RBDEV_BUILD=$PWD/toolchain/_build MAKEFLAGS=-j12 rockbox/tools/rockboxdev.sh --target=a`
+- **Always** `export PATH=/home/luca/Documents/ipod_rockbox/toolchain/bin:$PATH` before configure/make.
+- Target build (`build/`, already configured): `../rockbox/tools/configure --target=ipodvideo --type=n --ram=64`,
+  then `make -j12 && make zip` → `build/rockbox.zip` (~9 MB, contains `.rockbox/`). A full build takes ~45 s.
+- Simulator (`build-sim/`, already configured): `--type=s`, then `make -j12 && make install`, run `./rockboxui`
+  (SDL window; its virtual disk is `build-sim/simdisk/`).
+- The simulator build of plain v4.0 **fails on this host** (`memchr` `_Generic` macro clash in
+  `codeclib.c`). Fixed by cherry-picking upstream commits f886bfc57, a3e93c496, 0a310d469 (GCC 16 fixes,
+  May–Oct 2026) onto `custom`. They're host-only portability fixes: the target binary size didn't change.
+- `rockbox.zip` contains only 2 fonts. The full font pack is a separate download. **When installing, merge
+  over the existing `.rockbox/`; don't wipe it**, or fonts and themes are lost (and `config.cfg` with them).
 
 ## Status / log
 
 - 2026-12-07: project set up. Repo initialized, iPod `.rockbox/` backed up to
   `backups/rockbox-a7f9557c9c-240801/`, source cloned at v4.0.
+- 2026-12-07: toolchain built, baseline v4.0 target build OK (rockbox.ipod 765,708 bytes, RAM usage
+  1,255,808, vs. 753,708 / 1,261,184 for the old 2024 dev build). Simulator builds after the cherry-picks.
+  Not installed on the iPod yet.
 - **Filesystem damage on the iPod:** `.rockbox/` has `FSCK0000.000`–`.022` and garbled entries
-  (`CCNBIC~1.NAW`, `NRRAMB~1.O@D`, `P@AQLA~1`, `WKLB3@`, `XSORL@`, ...). An fsck should be run
-  (needs root, which the agent doesn't have: the owner runs it). Clean up the junk after.
+  (`CCNBIC~1.NAW`, `NRRAMB~1.O@D`, `P@AQLA~1`, `WKLB3@`, `XSORL@`, ...). fsck needs root, so the owner runs it.
+  Read-only `fsck.vfat -n` (2026-12-07): FAT chains and free count are **healthy**. The damage is only in directory
+  entries: `/.rockbox/quake` (short name corrupted to `QQAKE`) has 226/658 bad entries, plus a few broken LFN
+  sequences. Plan: the owner runs interactive `fsck.vfat -r` and drops the quake dir and bad LFNs, then re-checks with `-n`,
+  then we delete the junk entries. It has happened before (old FSCK files), so watch the SD card/iFlash for
+  repeat corruption. Always eject cleanly.
 
 ## Notes and ideas (battery)
 

@@ -1,0 +1,42 @@
+From 2bbe1354eddf63c0ed510113f51794af2a1129f5 Mon Sep 17 00:00:00 2001
+From: Nicholas Sielicki <opensource@nslick.com>
+Date: Mon, 12 Oct 2026 18:04:22 -0500
+Subject: [PATCH 3/3] qsort: check alignment with uintptr_t
+
+Subtracting a null pointer to obtain an address is undefined behavior
+and triggers Clang's null-pointer-subtraction warning. Convert the
+pointer to uintptr_t before testing its alignment. All 1,728 sorting
+cases match libc with AddressSanitizer and UndefinedBehaviorSanitizer
+under both GCC 16 and Clang.
+
+Change-Id: Iab44393a7ac37df6ea93891b7731bbf395b5eb08
+Signed-off-by: Nicholas Sielicki <opensource@nslick.com>
+(cherry picked from commit 0a310d469cf888f423d217193da82d429e9efe58)
+---
+ firmware/libc/qsort.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/firmware/libc/qsort.c b/firmware/libc/qsort.c
+index 8c4d1ad51..76d1062d2 100644
+--- a/firmware/libc/qsort.c
++++ b/firmware/libc/qsort.c
+@@ -76,6 +76,7 @@ PORTABILITY
+ 
+ #include <_ansi.h>
+ #include <stdlib.h>
++#include <stdint.h>
+ 
+ #ifndef __GNUC__
+ #define inline
+@@ -100,7 +101,7 @@ static inline void       swapfunc _PARAMS((char *, char *, int, int));
+         } while (--i > 0);                              \
+ }
+ 
+-#define SWAPINIT(a, es) swaptype = ((char *)a - (char *)0) % sizeof(long) || \
++#define SWAPINIT(a, es) swaptype = (uintptr_t)(a) % sizeof(long) || \
+         es % sizeof(long) ? 2 : es == sizeof(long)? 0 : 1;
+ 
+ static inline void
+-- 
+2.56.1
+

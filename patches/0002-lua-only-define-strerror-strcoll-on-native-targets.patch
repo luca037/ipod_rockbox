@@ -1,0 +1,83 @@
+From 4daca65f91c6d308263a67efebd837fc7596dfc8 Mon Sep 17 00:00:00 2001
+From: Marc Andersen <m@mda.nu>
+Date: Tue, 1 Sep 2026 13:42:09 +0200
+Subject: [PATCH 2/3] lua: only define strerror/strcoll on native targets
+
+apps/plugins/lua/rockaux.c defines strerror() and strcoll() so the Lua
+plugin has something to link against on native targets, which have no
+libc providing them. Hosted targets do have a libc, and defining them
+there is at best redundant.
+
+On the Windows simulator it is worse than redundant. Both come from
+mingw's libmsvcrt.a, and because that is a static archive the linker
+pulls in an archive member for an unrelated symbol, then finds a second
+definition of these two, so lua.rock fails to link:
+
+  libmsvcrt.a(...): multiple definition of `strcoll';
+  rockaux.o:rockaux.c:244: first defined here
+  libmsvcrt.a(...): multiple definition of `strerror';
+  rockaux.o:rockaux.c:47: first defined here
+
+On hosted Linux there is no diagnostic, because glibc supplies these
+from a shared library where a local definition simply wins. That means
+the plugin has been quietly shadowing glibc's strerror() with a stub
+that always returned NULL, which is presumably not intended either.
+
+Guard both with CONFIG_PLATFORM & PLATFORM_NATIVE, matching the guard
+used a few lines above for errno. Hosted targets now get the real
+implementations from their own libc.
+
+This also silences a "redeclared without dllimport attribute" warning
+that GCC 16 emits for the same clash.
+
+Verified by building xduoox3 as a Windows simulator, xduoox3 as a Linux
+simulator, and sansaclip as a native ARM target: all three link cleanly
+with no multiple-definition errors.
+
+Provenance, per the AI disclosure requirement in docs/CONTRIBUTING: this
+change was drafted with Claude Code (Anthropic Claude Opus 5) at my
+direction. Patch set 2 adopts Aidan MacDonald's review suggestion to key
+the guard off PLATFORM_NATIVE rather than _WIN32.
+
+Change-Id: I8ffb6fd792147c9067afa708003b1285fb9d07a4
+(cherry picked from commit a3e93c496effb4b29242ffc1ad57d15c97d9cb07)
+---
+ apps/plugins/lua/rockaux.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/apps/plugins/lua/rockaux.c b/apps/plugins/lua/rockaux.c
+index c9066e561..49471aa4c 100644
+--- a/apps/plugins/lua/rockaux.c
++++ b/apps/plugins/lua/rockaux.c
+@@ -33,6 +33,7 @@ extern const char *strpbrk_n(const char *s, int smax, const char *accept);
+ int errno = 0;
+ #endif
+ 
++#if (CONFIG_PLATFORM & PLATFORM_NATIVE) /* hosted platforms supply these */
+ char *strerror(int errnum)
+ {
+     (void) errnum;
+@@ -41,6 +42,7 @@ char *strerror(int errnum)
+ 
+     return NULL;
+ }
++#endif
+ 
+ /* splash string and allow user to scroll around
+  * provides rudimentary text reflow
+@@ -197,10 +199,12 @@ long rb_pow(long x, long n)
+     return pow;
+ }
+ 
++#if (CONFIG_PLATFORM & PLATFORM_NATIVE) /* hosted platforms supply these */
+ int strcoll(const char * str1, const char * str2)
+ {
+     return rb->strcmp(str1, str2);
+ }
++#endif
+ 
+ #ifndef _WIN32
+ struct tm * gmtime(const time_t *timep)
+-- 
+2.56.1
+
