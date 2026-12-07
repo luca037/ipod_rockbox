@@ -95,6 +95,9 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   Suspects: (a) bad contact on the ZIF ribbon cable / iFlash adapter, (b) ATA bus timing marginal for this
   iFlash+SD. Rockbox on PP502x uses **DMA for reads, PIO for writes** (`firmware/export/config/ipodvideo.h`,
   `firmware/target/arm/pp/ata-pp5020.c`). Next: reseat the ZIF cable, then a write/read-verify stress test.
+- 2026-12-07: `fsck.vfat -a` fixed the free count. `.rockbox/` cleaned: removed FSCK files, corrupted old copies,
+  game data (doom, duke3d, wolf3d, xworld) and MIDI data (patchset, timidity). Game `.rock` plugins are still in
+  `rocks/` (they go away with the custom build). The owner is now reseating the ZIF cable (step 3).
 
 ## Notes and ideas (battery)
 
