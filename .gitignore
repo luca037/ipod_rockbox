@@ -1,0 +1,16 @@
+# Upstream Rockbox source: a separate git repo (our work is on its `custom` branch).
+# Changes are exported to patches/ so they're also versioned here.
+/rockbox/
+
+# Cross-compiler install (built by rockboxdev.sh), large and machine-specific
+/toolchain/
+
+# Build output
+/build/
+/build-*/
+
+# Backups of the iPod's .rockbox folder (~116 MB, binaries)
+/backups/
+
+*.o
+*.zip
