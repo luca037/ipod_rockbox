@@ -85,6 +85,16 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   sequences. Plan: the owner runs interactive `fsck.vfat -r` and drops the quake dir and bad LFNs, then re-checks with `-n`,
   then we delete the junk entries. It has happened before (old FSCK files), so watch the SD card/iFlash for
   repeat corruption. Always eject cleanly.
+- 2026-12-07: owner ran `fsck.vfat -r`: quake dir dropped, LFNs fixed. Re-check is clean except FSInfo free count
+  off by 2 (harmless; `fsck.vfat -a` fixes it). Files 3316 → 2657.
+- **Key finding: corruption is a bit pattern, not random.** The garbled 8.3 names are real names with bit 0x04
+  (sometimes 0x08) cleared, almost always in **odd byte offsets** = high byte of the 16-bit ATA word, i.e. data lines
+  **DD10 (and DD11)** reading/writing as 0. Examples: QUAKE→QQAKE, NVRAM→NRRAM, CONFIG.CFG→CKNBIC.CBG,
+  .PLAYLIST_CONTROL→PHAYLI~1, PATCHSET→PATCHSEP, WOLF3D→WKLB3@, XWORLD→XSORL@. Timestamps 2000→1996 fit too.
+  Damage is only in `.rockbox/` because Rockbox rewrites those entries constantly (config, nvram, playlist control, db).
+  Suspects: (a) bad contact on the ZIF ribbon cable / iFlash adapter, (b) ATA bus timing marginal for this
+  iFlash+SD. Rockbox on PP502x uses **DMA for reads, PIO for writes** (`firmware/export/config/ipodvideo.h`,
+  `firmware/target/arm/pp/ata-pp5020.c`). Next: reseat the ZIF cable, then a write/read-verify stress test.
 
 ## Notes and ideas (battery)
 
