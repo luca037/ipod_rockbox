@@ -123,6 +123,13 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   So the 30 s stalls came from the **chipset USB port/controller**, not the iPod. **Use a CPU-controller port**
   (check with `readlink -f /sys/bus/usb/devices/<dev>` → `0000:0c:00.x`). One enumeration timeout still happened
   when connecting on the new port (harmless, it retried).
+- **Run 4 (2026-12-08), Rockbox USB, CPU port: 3.5 GiB written + read, 0 differences, 0 USB errors, write 8.4 MB/s,
+  read 14.8 MB/s.** Test file deleted.
+- **Corruption investigation CLOSED (2026-12-08).** ~8.5 GiB tested across both firmwares with zero bit flips. Most
+  likely cause of the old DD10/DD11 flips: bad ZIF cable contact, **fixed by reseating**. UDMA 2 kept (no evidence
+  against it). Safety net: occasionally run `sudo fsck.vfat -n /dev/sda2`. If flips come back, retry with
+  `tools/stresstest.sh` + `tools/analyze_flips.py`, and the UDMA 1 / no-DMA-writes patch is the next suspect to try.
+  Rockbox USB mode is OK to use again for transfers (on a CPU-controller port).
 - **Rockbox ATA write path on this iPod (v4.0 code):**
   - `firmware/target/arm/pp/ata-target.h`: ipodvideo uses **UDMA mode 2** (`ATA_MAX_UDMA 2`). Upstream lowered the
     iPod 4G (earlier) and iPod Color (2026-08, 70fd3e1f1) to UDMA 1 "due to reported instabilities".
