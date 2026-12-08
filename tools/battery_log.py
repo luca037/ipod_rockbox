@@ -7,6 +7,10 @@ where A = charger attached, C = charging, U = USB power ('-' when not).
 One file can hold several runs: each starts with a "# Battery bench run for ..." header
 and may end with "--Battery bench ended, reason: ...--".
 
+Custom build (powerstats): each line has extra columns, cumulative since the run started:
+elapsed ms, ms spent in each state (CPU boosted, CPU asleep, storage powered, ...) and event
+counters. Their names come from the "# Power stats columns ...: a, b, c" header line.
+
 Usage:
     tools/battery_log.py LOG [LOG ...]                 summary of every run
     tools/battery_log.py LOG --plot out.png            also draw voltage + level vs. time
@@ -18,7 +22,8 @@ import re
 import sys
 
 LINE = re.compile(r"^\s*\d+:\d\d:\d\d,\s*(\d+),\s*(\d+)%,\s*(\d+):(\d\d),\s*(\d+)"
-                  r"(?:,\s*([A-])\s*,\s*([C-]))?(?:,\s*([U-]))?\s*$")
+                  r"(?:,\s*([A-])\s*,\s*([C-]))?(?:,\s*([U-]))?((?:,\s*\d+)*)\s*$")
+PSCOLS = re.compile(r"^# Power stats columns[^:]*:\s*(.*)$")
 HEADER = re.compile(r"^# Battery bench run for (.*?) version (\S+)")
 END = re.compile(r"^--Battery bench ended, reason: (.*)--")
 
@@ -33,6 +38,10 @@ def parse(path):
                    "samples": [], "end": None}
             runs.append(cur)
             continue
+        m = PSCOLS.match(line)
+        if m and cur:
+            cur["ps_names"] = [c.strip() for c in m.group(1).split(",")]
+            continue
         m = END.match(line)
         if m and cur:
             cur["end"] = m.group(1)
@@ -42,10 +51,11 @@ def parse(path):
             if cur is None:  # data without a header: keep it anyway
                 cur = {"file": path, "model": "?", "version": "?", "samples": [], "end": None}
                 runs.append(cur)
-            secs, level, eh, em, mv, a, c, u = m.groups()
+            secs, level, eh, em, mv, a, c, u, extra = m.groups()
             cur["samples"].append({
                 "secs": int(secs), "level": int(level), "eta_min": int(eh) * 60 + int(em),
                 "mv": int(mv), "power": any(f not in (None, "-") for f in (a, c, u)),
+                "ps": [int(x) for x in re.findall(r"\d+", extra or "")],
             })
     return [r for r in runs if r["samples"]]
 
@@ -64,6 +74,31 @@ def slope_mv_per_hour(samples, lo_h=None, hi_h=None):
     if sxx == 0:
         return None, n
     return sum((p[0] - mx) * (p[1] - my) for p in pts) / sxx, n
+
+
+def ps_columns(run):
+    """Column names and values of the power stats, or None if the run has none."""
+    names = run.get("ps_names")
+    last = run["samples"][-1]["ps"]
+    if not names or len(last) != len(names):
+        return None
+    return names
+
+
+def ps_summary(run):
+    names = ps_columns(run)
+    if not names:
+        return
+    last = run["samples"][-1]["ps"]
+    elapsed = last[0] or 1
+    hours = elapsed / 3_600_000
+    print(f"  power stats  (over {hours:.2f} h measured by the firmware)")
+    for name, v in zip(names[1:], last[1:]):
+        if name.endswith(" ms"):
+            print(f"    {name[:-3]:<18} {100 * v / elapsed:6.2f} %   ({v / 3_600_000:7.2f} h)")
+        else:
+            rate = v / hours if hours else 0
+            print(f"    {name:<18} {v:>10}   ({rate:,.1f} per hour)")
 
 
 def summarize(i, run, window):
@@ -88,11 +123,43 @@ def summarize(i, run, window):
         print(f"  slope        not enough samples in {where} ({n})")
     else:
         print(f"  slope        {slope:7.2f} mV/h over {where} ({n} samples)")
+    ps_summary(run)
     if powered:
         print(f"  WARNING      {powered} samples with charger/USB attached: the run isn't a clean discharge")
     for a, b in gaps:
         print(f"  WARNING      no samples between {a / 3600:.2f} h and {b / 3600:.2f} h")
     print()
+
+
+ACTIVITY = [  # (label, column name, invert): invert = plot 100 - value
+    ("CPU awake", "CPU asleep ms", True),
+    ("CPU boosted", "CPU boosted ms", False),
+    ("Storage powered", "Storage power ms", False),
+    ("Backlight on", "Backlight ms", False),
+]
+
+
+def plot_activity(ax, run, colors, text, window=10):
+    """Share of time in each state over sliding windows of `window` samples (minutes)."""
+    names = ps_columns(run)
+    s = [x for x in run["samples"] if len(x["ps"]) == len(names)]
+    for k, (label, col, invert) in enumerate(ACTIVITY):
+        if col not in names:
+            continue
+        idx = names.index(col)
+        xs, ys = [], []
+        for i in range(window, len(s)):
+            d_el = s[i]["ps"][0] - s[i - window]["ps"][0]
+            if d_el <= 0:
+                continue
+            pct = 100 * (s[i]["ps"][idx] - s[i - window]["ps"][idx]) / d_el
+            xs.append(s[i]["secs"] / 3600)
+            ys.append(100 - pct if invert else pct)
+        if xs:
+            # no end labels here: lines often end on top of each other near 0%, the legend names them
+            ax.plot(xs, ys, color=colors[k], lw=2, label=label)
+    ax.set_ylim(0, 100)
+    ax.legend(frameon=False, labelcolor=text, loc="upper left", ncol=4)
 
 
 def plot(runs, out):
@@ -103,8 +170,16 @@ def plot(runs, out):
     # categorical slots in fixed order (dataviz reference palette, light mode)
     colors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
     text, text2, grid = "#191919", "#666666", "#e5e5e5"
-    fig, (ax_v, ax_l) = plt.subplots(2, 1, figsize=(10, 7), sharex=True,
-                                     gridspec_kw={"height_ratios": [3, 2], "hspace": 0.08})
+    # a third panel with power-stats activity when exactly one plotted run has them
+    ps_runs = [r for r in runs if ps_columns(r)]
+    ps_run = ps_runs[0] if len(ps_runs) == 1 else None
+    if ps_run:
+        fig, (ax_v, ax_l, ax_p) = plt.subplots(3, 1, figsize=(10, 9.5), sharex=True,
+                                               gridspec_kw={"height_ratios": [3, 2, 3], "hspace": 0.08})
+    else:
+        fig, (ax_v, ax_l) = plt.subplots(2, 1, figsize=(10, 7), sharex=True,
+                                         gridspec_kw={"height_ratios": [3, 2], "hspace": 0.08})
+        ax_p = None
     for i, run in enumerate(runs):
         h = [x["secs"] / 3600 for x in run["samples"]]
         label = f"Run {i + 1}: {run['version']}"
@@ -116,11 +191,16 @@ def plot(runs, out):
                           textcoords="offset points", va="center", fontsize=9, color=text)
     ax_v.set_ylabel("Battery voltage (mV)", color=text2)
     ax_l.set_ylabel("Level (%)", color=text2)
-    ax_l.set_xlabel("Hours since start", color=text2)
     ax_l.set_ylim(0, 100)
+    axes = [ax_v, ax_l]
+    if ax_p is not None:
+        plot_activity(ax_p, ps_run, colors, text)
+        ax_p.set_ylabel("% of time (10-min windows)", color=text2)
+        axes.append(ax_p)
+    axes[-1].set_xlabel("Hours since start", color=text2)
     title = "Battery discharge" + ("" if len(runs) > 1 else f": {runs[0]['version']}")
     ax_v.set_title(title, color=text, loc="left", fontsize=13)
-    for ax in (ax_v, ax_l):
+    for ax in axes:
         ax.grid(True, color=grid, lw=0.8)
         ax.tick_params(colors=text2)
         for side in ("top", "right"):

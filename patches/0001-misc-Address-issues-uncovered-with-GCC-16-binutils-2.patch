@@ -1,7 +1,7 @@
 From 04a271459af7b665f28d8adcb557f6f70343d538 Mon Sep 17 00:00:00 2001
 From: Solomon Peachy <pizza@shaftnet.org>
 Date: Fri, 1 May 2026 22:42:58 -0400
-Subject: [PATCH 1/4] misc:  Address issues uncovered with GCC 16 + binutils
+Subject: [PATCH 1/5] misc:  Address issues uncovered with GCC 16 + binutils
  2.46 (1/N)
 
  * Funky macro-based definitions for memchr and strstr

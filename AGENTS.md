@@ -160,7 +160,12 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
    Verified: builds clean, every hook present in the disassembly. **Not yet run on the device** (baseline battery run
    in progress; connecting USB would spoil it). In the simulator only "Buffering"/elapsed are live (the other hooks
    are in hardware drivers).
-   Next steps: try on the device, then extend Battery Bench to log the counters every minute.
+   Step 2 DONE (patch 0005): plugin API 274 exports `powerstats_get/_state_name/_counter_name`; Battery Bench appends
+   to every sample the totals since it started (elapsed ms, ms per state, counters), names them in a
+   `# Power stats columns ...` header line, buffer 32000 bytes (~420 samples). `tools/battery_log.py` reads the
+   columns (summary in % of time and per hour; with `--plot` a third panel: CPU awake/boosted, storage powered,
+   backlight in 10-min windows). Tested with synthetic logs only.
+   Next: install on the device after the baseline run and check the debug screen and a real log.
    Idea found on the way: `system-pp502x.c` has a disabled (`#if 0`) CPUFREQ_NORMAL = 24 MHz **without PLL**
    variant: possible power saving (UDMA 2 is said to need 30 MHz; UDMA 1 is OK at 24 MHz).
 2. **Software keylock** (owner's request): the **hold switch is broken**, so a button combination to lock/unlock is

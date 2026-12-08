@@ -1,0 +1,207 @@
+From 3790a635f09e86aa2dcc6aa1bf062eb5f14edf46 Mon Sep 17 00:00:00 2001
+From: luca <lucapiai98@proton.me>
+Date: Tue, 8 Dec 2026 18:09:02 +0100
+Subject: [PATCH 5/5] battery_bench: log power stats with every sample
+ (HAVE_POWERSTATS)
+
+Plugin API 274: powerstats_get(), powerstats_state_name() and
+powerstats_counter_name() at the end of struct plugin_api.
+
+Battery Bench snapshots the power stats when it starts and appends to
+every one-minute sample the totals since then: elapsed ms, ms in each
+state, and the event counters. A "# Power stats columns ..." header line
+names the extra columns. The RAM buffer grows to 32000 bytes (~420
+samples) because samples are bigger. Each line is built in memory and
+written with one write() call.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ apps/plugin.c                |  5 +++
+ apps/plugin.h                |  9 ++++-
+ apps/plugins/battery_bench.c | 72 +++++++++++++++++++++++++++++++++++-
+ 3 files changed, 84 insertions(+), 2 deletions(-)
+
+diff --git a/apps/plugin.c b/apps/plugin.c
+index 6b86afe97..c8faa61fa 100644
+--- a/apps/plugin.c
++++ b/apps/plugin.c
+@@ -845,6 +845,11 @@ static const struct plugin_api rockbox_api = {
+        the API gets incompatible */
+     add_playbacklog,
+     &device_battery_tables,
++#ifdef HAVE_POWERSTATS
++    powerstats_get,
++    powerstats_state_name,
++    powerstats_counter_name,
++#endif
+ };
+ 
+ static int plugin_buffer_handle;
+diff --git a/apps/plugin.h b/apps/plugin.h
+index 6abcbb558..ffa51ef4a 100644
+--- a/apps/plugin.h
++++ b/apps/plugin.h
+@@ -120,6 +120,7 @@ int plugin_open(const char *plugin, const char *parameter);
+ #include "viewport.h"
+ #include "ata_idle_notify.h"
+ #include "settings_list.h"
++#include "powerstats.h"
+ #include "timefuncs.h"
+ #include "crc32.h"
+ #include "rbpaths.h"
+@@ -176,7 +177,7 @@ int plugin_open(const char *plugin, const char *parameter);
+  * when this happens please take the opportunity to sort in
+  * any new functions "waiting" at the end of the list.
+  */
+-#define PLUGIN_API_VERSION 273
++#define PLUGIN_API_VERSION 274
+ 
+ /* 239 Marks the removal of ARCHOS HWCODEC and CHARCELL */
+ 
+@@ -994,6 +995,12 @@ struct plugin_api {
+        the API gets incompatible */
+     void (*add_playbacklog)(struct mp3entry *id3);
+     struct battery_tables_t *device_battery_tables;
++#ifdef HAVE_POWERSTATS
++    /* custom build: power statistics */
++    void (*powerstats_get)(struct powerstats *out);
++    const char *(*powerstats_state_name)(enum powerstats_state s);
++    const char *(*powerstats_counter_name)(enum powerstats_counter c);
++#endif
+ };
+ 
+ /* plugin header */
+diff --git a/apps/plugins/battery_bench.c b/apps/plugins/battery_bench.c
+index caa9f7a4d..aca2d8c6d 100644
+--- a/apps/plugins/battery_bench.c
++++ b/apps/plugins/battery_bench.c
+@@ -41,7 +41,11 @@ struct battery_tables_t {
+ #define BATTERY_LEVELS_USER    ROCKBOX_DIR"/battery_levels.cfg"
+ 
+ #define BATTERY_LOG HOME_DIR "/battery_bench.txt"
++#ifdef HAVE_POWERSTATS
++#define BUF_SIZE 32000 /* samples also carry the power stats */
++#else
+ #define BUF_SIZE 16000
++#endif
+ 
+ #define EV_EXIT 1337
+ 
+@@ -296,8 +300,45 @@ static struct batt_info
+ #endif
+     short level;
+     unsigned short flags;
++#ifdef HAVE_POWERSTATS
++    /* cumulative since the benchmark started */
++    uint32_t ps_elapsed_ms;
++    uint32_t ps_ms[PS_NUM_STATES];
++    uint32_t ps_count[PC_NUM_COUNTERS];
++#endif
+ } bat[BUF_SIZE/sizeof(struct batt_info)];
+ 
++#ifdef HAVE_POWERSTATS
++/* Power stats at the start of the benchmark: samples log the difference */
++static struct powerstats ps_start;
++
++static void ps_sample(struct batt_info *b)
++{
++    struct powerstats now;
++    rb->powerstats_get(&now);
++    if (now.elapsed_us < ps_start.elapsed_us)
++        /* the stats were reset (debug screen): count from the reset */
++        rb->memset(&ps_start, 0, sizeof(ps_start));
++    b->ps_elapsed_ms = (now.elapsed_us - ps_start.elapsed_us) / 1000;
++    for (int i = 0; i < PS_NUM_STATES; i++)
++        b->ps_ms[i] = (now.state_us[i] - ps_start.state_us[i]) / 1000;
++    for (int i = 0; i < PC_NUM_COUNTERS; i++)
++        b->ps_count[i] = now.count[i] - ps_start.count[i];
++}
++
++/* Names of the extra columns, so tools can parse them */
++static void ps_write_columns(int fd)
++{
++    rb->fdprintf(fd, "# Power stats columns (after the standard ones, "
++                     "cumulative since start): Elapsed ms");
++    for (int i = 0; i < PS_NUM_STATES; i++)
++        rb->fdprintf(fd, ", %s ms", rb->powerstats_state_name(i));
++    for (int i = 0; i < PC_NUM_COUNTERS; i++)
++        rb->fdprintf(fd, ", %s", rb->powerstats_counter_name(i));
++    rb->fdprintf(fd, "\n");
++}
++#endif
++
+ #define BUF_ELEMENTS    (sizeof(bat)/sizeof(struct batt_info))
+ 
+ 
+@@ -406,7 +447,10 @@ static void flush_buffer(void)
+ #ifdef HAVE_USB_POWER
+                 ",  %c"
+ #endif
+-                "\n",
++#ifndef HAVE_POWERSTATS
++                "\n"
++#endif
++                ,
+ 
+                 HMS(bat[i].secs), bat[i].secs, bat[i].level,
+                 bat[i].eta / 60, bat[i].eta % 60,
+@@ -424,6 +468,20 @@ static void flush_buffer(void)
+                 , (bat[i].flags & BIT_USB_POWER) ? 'U' : '-'
+ #endif
+         );
++#ifdef HAVE_POWERSTATS
++        /* build the extra columns in memory and write them at once */
++        char line[256]; /* worst case ~200 bytes */
++        int len = rb->snprintf(line, sizeof(line), ",  %lu",
++                               (unsigned long)bat[i].ps_elapsed_ms);
++        for (int j = 0; j < PS_NUM_STATES; j++)
++            len += rb->snprintf(line + len, sizeof(line) - len, ",  %lu",
++                                (unsigned long)bat[i].ps_ms[j]);
++        for (int j = 0; j < PC_NUM_COUNTERS; j++)
++            len += rb->snprintf(line + len, sizeof(line) - len, ",  %lu",
++                                (unsigned long)bat[i].ps_count[j]);
++        rb->snprintf(line + len, sizeof(line) - len, "\n");
++        rb->write(fd, line, rb->strlen(line));
++#endif
+     }
+     rb->close(fd);
+ 
+@@ -456,6 +514,9 @@ static void thread(void)
+ #endif
+ #if CONFIG_CHARGING || defined(HAVE_USB_POWER)
+             bat[buf_idx].flags = charge_state();
++#endif
++#ifdef HAVE_POWERSTATS
++            ps_sample(&bat[buf_idx]);
+ #endif
+             buf_idx++;
+ #if USING_STORAGE_CALLBACK
+@@ -700,6 +761,9 @@ enum plugin_status plugin_start(const void* parameter)
+                 ", U:"
+ #endif
+                 "\n");
++#ifdef HAVE_POWERSTATS
++            ps_write_columns(fd);
++#endif
+             rb->close(fd);
+         }
+         else
+@@ -718,9 +782,15 @@ enum plugin_status plugin_start(const void* parameter)
+             ,MODEL_NAME,rb->rbversion);
+         rb->fdprintf(fd, "# Rockbox has been running for %02d:%02d:%02d\n",
+             HMS((unsigned)start_tick/HZ));
++#ifdef HAVE_POWERSTATS
++        ps_write_columns(fd);
++#endif
+         rb->close(fd);
+     }
+ 
++#ifdef HAVE_POWERSTATS
++    rb->powerstats_get(&ps_start);
++#endif
+     rb->memset(&gThread, 0, sizeof(gThread));
+     rb->queue_init(&thread_q, true); /* put the thread's queue in the bcast list */
+     gThread.id = rb->create_thread(thread, gThread.stack, sizeof(gThread.stack),
+-- 
+2.56.1
+
