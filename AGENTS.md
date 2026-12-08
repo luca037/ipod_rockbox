@@ -119,10 +119,17 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
     data "with mSATA and some SD adapters".
   - Rockbox Debug menu → disk info shows "SSD detected: yes/no" (`apps/debug_menu.c:1473`).
   - Plugin `apps/plugins/test_disk.c` can do an on-device write/verify test.
+  - **Confirmed on device (Debug → View disk info, baseline v4.0):** Model `iFlash-Platform iPod Adapters`, Firmware
+    `iFlash85`, 60350 MB, **SSD detected: yes**, **DMA mode: UDMA 2** (the drive supports UDMA 0–5, PIO 0–2, MWDMA 0–2),
+    CFA compatible, Power mgmt / Adv power mgmt: **unsupported**, Spinup time 0 ms.
+    So Rockbox's writes really are UDMA 2 DMA transfers.
   - **Hypothesis:** UDMA 2 writes are marginal on this iFlash/cable → DD10/DD11 errors. Candidate fixes for the custom
     build: cap ipodvideo at UDMA 1, or disable DMA writes. Test on the device before/after.
 
 ## Notes and ideas (battery)
+
+- The iFlash reports ATA power management **unsupported**, so ATA standby/sleep commands may do nothing. ipodvideo has
+  `HAVE_ATA_POWER_OFF` (Rockbox can cut power to the drive): check whether that's actually used/effective with the iFlash.
 
 With an iFlash adapter, the hard-disk spin-down tricks matter less. Likely power draws: LCD and
 backlight, CPU boost (time at 80 MHz versus 30 MHz), audio codec chip (WM8758), SD adapter wake-ups and
