@@ -109,6 +109,15 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   need a test through Rockbox to tell them apart).
   Tools: `tools/stresstest.sh SIZE_MB` (<4096, FAT32 limit; `VERIFY_ONLY=1` re-checks the existing file),
   `tools/analyze_flips.py cmp-log` (maps flips to ATA data lines DD0–DD15). Test file deleted after the run.
+  Missed at first: the kernel log shows **3 USB read timeouts during run 1's read** (10:57, 11:03, 11:07).
+- **Stress test run 2 (2026-12-08), Rockbox USB mode, baseline v4.0 (UDMA 2, DMA writes): 1 GiB, 0 differing bytes.**
+  Write **8.3 MB/s** (2.4x Apple's), but the read took ~9 min (~1.9 MB/s) because of **14 USB timeouts/errors**: the
+  device stops answering a READ for ~30 s, Linux resets the USB device and retries. The failed requests were readahead
+  (flags 0x80700/0x84700 include REQ_RAHEAD 0x80000), so they were dropped silently and the data was re-read correctly.
+  Also seen at connect: `device descriptor read/64, error -110`. The host binds `apple-mfi-fastcharge` to the iPod.
+  **The stalls happen with both firmwares** (3 in 18 min Apple, 14 in 9 min Rockbox), so they aren't only Rockbox's fault:
+  suspect the USB cable/port, or the iFlash/SD stalling on reads. Bit flips were NOT reproduced (1 GiB) yet.
+  Test file `stresstest.bin` (1 GiB) left on the iPod for re-verify (`VERIFY_ONLY=1`).
 - **Rockbox ATA write path on this iPod (v4.0 code):**
   - `firmware/target/arm/pp/ata-target.h`: ipodvideo uses **UDMA mode 2** (`ATA_MAX_UDMA 2`). Upstream lowered the
     iPod 4G (earlier) and iPod Color (2026-08, 70fd3e1f1) to UDMA 1 "due to reported instabilities".

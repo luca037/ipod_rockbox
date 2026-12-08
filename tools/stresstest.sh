@@ -19,6 +19,7 @@ t1=$(date +%s.%N); echo "write: $(rate $t0 $t1) MB/s"
 fi
 sync; udisksctl unmount -b "$DEV" >/dev/null && udisksctl mount -b "$DEV" >/dev/null || exit 1
 echo "read + compare..."; t0=$(date +%s.%N)
-cmp -l <(gen) "$F" > "$LOG"  # cmp reports "EOF on ..." on stderr if lengths differ; t1=$(date +%s.%N)
+# cmp reports "EOF on ..." on stderr if lengths differ, and I/O errors
+cmp -l <(gen) "$F" > "$LOG"; echo "cmp exit code: $? (0 = identical, 1 = differences, 2 = error)"; t1=$(date +%s.%N)
 echo "read: $(rate $t0 $t1) MB/s"
 echo "differing bytes: $(wc -l < "$LOG")  (log: $LOG)"
