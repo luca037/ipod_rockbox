@@ -158,6 +158,17 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   charger/USB samples and gaps. Plot = voltage and level vs. hours (two panels, no dual axis). Tested on synthetic data only.
 - **Baseline run started 2026-12-08** (full discharge, no headphones, see `measurements/README.md`). Don't connect
   USB during the run: it charges the battery and spoils the result.
+- **Power code map (v4.0):**
+  - CPU: `firmware/target/arm/pp/system-target.h` (24 MHz default, **30 MHz normal, 80 MHz boost**), reference-counted
+    `trigger_cpu_boost()/cancel_cpu_boost()`. Boost points: `apps/pcmbuf.c` (decoded-audio buffer below watermark, 2 s
+    on HDD targets), `apps/codec_thread.c`, `apps/playback.c`. Idle = core sleeps until the next interrupt.
+  - Storage: `firmware/drivers/ata.c`: after `disk spindown` (default 5 s, `apps/settings_list.c:1390`) idle →
+    flush + ATA SLEEP; with `HAVE_ATA_POWER_OFF`, `ide_power_enable(false)` 2 s later, **only if
+    `ata_disk_can_sleep() || canflush`**. Open question: does the iFlash (PM "unsupported") ever get powered off?
+  - Buffering: `apps/buffering.c` + `apps/playback.c` `audio_update_filebuf_watermark()`: fill the big RAM buffer, let
+    storage sleep, refill when the buffer is `spinup + 5 s + 2*buffer_margin` seconds from empty (iFlash spinup = 0).
+  - Display: `firmware/backlight.c` (timeout, brightness, fade), `HAVE_LCD_SLEEP` (LCD controller off after the backlight).
+  - Battery: `firmware/powermgmt.c` (voltage→level tables, low-battery shutdown, idle poweroff, sleep timer).
 - Owner's settings (config.cfg): `brightness: 32` (= max), volume -11 dB, shuffle on, theme PodOne, statusbar off.
   Everything else is default.
 
