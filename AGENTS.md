@@ -147,6 +147,17 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   - **Hypothesis:** UDMA 2 writes are marginal on this iFlash/cable → DD10/DD11 errors. Candidate fixes for the custom
     build: cap ipodvideo at UDMA 1, or disable DMA writes. Test on the device before/after.
 
+## Backlog
+
+1. **Power instrumentation** (in progress, 2026-12-08): counters for time at 30/80 MHz and number of boosts, iFlash
+   power on/off count and powered time, buffer refills, backlight-on time; a debug screen; then extend Battery Bench to log them.
+2. **Software keylock** (owner's request): the **hold switch is broken**, so a button combination to lock/unlock is
+   needed. Rockbox already has softlock (`apps/action.c`, `apps/action.h`), but it's compiled only when
+   `!HAS_BUTTON_HOLD`; ipodvideo has `HAS_BUTTON_HOLD`. Plan: enable it alongside hold, map a combo in
+   `apps/keymaps/keymap-ipod.c` (avoid Menu+Select = hardware reset, Select+Play at boot = disk mode), possibly
+   ignore the broken switch. To ask: how exactly the switch is broken (stuck? random toggles?).
+3. Remove unused features/plugins (games), UI changes.
+
 ## Notes and ideas (battery)
 
 - **Battery: ~3000 mAh replacement** (`battery capacity: 2900` in config.cfg; stock is 400–600 mAh), so a full
