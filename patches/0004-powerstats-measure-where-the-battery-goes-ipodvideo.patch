@@ -1,7 +1,7 @@
 From 35ea942ec28fa0dc784e5917099e2d3c7e3be982 Mon Sep 17 00:00:00 2001
 From: luca <lucapiai98@proton.me>
 Date: Tue, 8 Dec 2026 17:55:49 +0100
-Subject: [PATCH 4/5] powerstats: measure where the battery goes (ipodvideo)
+Subject: [PATCH 4/6] powerstats: measure where the battery goes (ipodvideo)
 
 New firmware/powerstats.c: time spent in each power-relevant state and
 event counters, measured with the 1 MHz USEC_TIMER (folded into 64-bit

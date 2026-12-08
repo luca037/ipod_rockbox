@@ -168,7 +168,7 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
    Next: install on the device after the baseline run and check the debug screen and a real log.
    Idea found on the way: `system-pp502x.c` has a disabled (`#if 0`) CPUFREQ_NORMAL = 24 MHz **without PLL**
    variant: possible power saving (UDMA 2 is said to need 30 MHz; UDMA 1 is OK at 24 MHz).
-2. **Software keylock** (owner's request): the **hold switch is broken**, so a button combination to lock/unlock is
+2. **Software keylock** (owner's request, implemented, untested on device): the **hold switch is broken**, so a button combination to lock/unlock is
    needed. Rockbox already has softlock (`apps/action.c`, `apps/action.h`), but it's compiled only when
    `!HAS_BUTTON_HOLD`; ipodvideo has `HAS_BUTTON_HOLD`. Plan: enable it alongside hold, map a combo in
    `apps/keymaps/keymap-ipod.c` (avoid Menu+Select = hardware reset, Select+Play at boot = disk mode), possibly
@@ -183,6 +183,14 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
    as on players without a switch. Then map `ACTION_STD_KEYLOCK` in `apps/keymaps/keymap-ipod.c`.
    iPod keymap facts: Select+Play = Hotkey (tree + WPS), hold Play = stop, hold Select = context menu,
    hold Menu = quickscreen, Menu+Select = hardware reset. Free: Menu+Play, Left+Right, Select+Left/Right.
+   **DONE (2026-12-08), patch 0006:** owner chose **hold Left+Right** (⏮+⏭). `IPOD_NO_HOLD_SWITCH` in
+   `config/ipodvideo.h`; `button_hold()` always false (broken pin ignored, kept in plugin API + SDL sim);
+   `ACTION_STD_KEYLOCK` = `BUTTON_LEFT|BUTTON_RIGHT|BUTTON_REPEAT` in standard + WPS contexts; `apps/action.c`
+   sets `wait_for_release` after a toggle (one hold = one toggle). Builds clean (target + sim), +1.4 KB.
+   Lock works where screens pass `ALLOW_SOFTLOCK`: WPS, main menu, file tree, FM screen.
+   Side effects: in menus Left/Right act on press (may step back/forward once before locking); zxbox/rockboy
+   lose their exit-on-hold. **Not yet tested on the device.** Lock options appear in the settings
+   ("selective softlock" / autolock): to explore on the device.
 3. Remove unused features/plugins (games), UI changes.
 
 ## Notes and ideas (battery)
