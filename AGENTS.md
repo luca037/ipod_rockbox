@@ -153,6 +153,8 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   playback run probably takes 60–100+ h (3–5 days). ipodvideo measures **voltage only**, not current.
 - Measuring: `docs/battery-test-protocol.md` (Battery Bench plugin, logs to `/battery_bench.txt` once a minute),
   results go to `measurements/` + `measurements/README.md`.
+- **Baseline run started 2026-12-08** (full discharge, no headphones, see `measurements/README.md`). Don't connect
+  USB during the run: it charges the battery and spoils the result.
 - Owner's settings (config.cfg): `brightness: 32` (= max), volume -11 dB, shuffle on, theme PodOne, statusbar off.
   Everything else is default.
 
