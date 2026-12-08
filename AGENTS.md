@@ -77,7 +77,7 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   `backups/rockbox-a7f9557c9c-240801/`, source cloned at v4.0.
 - 2026-12-07: toolchain built, baseline v4.0 target build OK (rockbox.ipod 765,708 bytes, RAM usage
   1,255,808, vs. 753,708 / 1,261,184 for the old 2024 dev build). Simulator builds after the cherry-picks.
-  Not installed on the iPod yet.
+  Installed on the iPod 2026-12-08 (merged over `.rockbox/`, so config/fonts kept): version `2bbe1354ed-261207`.
 - **Filesystem damage on the iPod:** `.rockbox/` has `FSCK0000.000`–`.022` and garbled entries
   (`CCNBIC~1.NAW`, `NRRAMB~1.O@D`, `P@AQLA~1`, `WKLB3@`, `XSORL@`, ...). fsck needs root, so the owner runs it.
   Read-only `fsck.vfat -n` (2026-12-07): FAT chains and free count are **healthy**. The damage is only in directory
