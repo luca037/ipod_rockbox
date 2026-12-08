@@ -149,6 +149,13 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
 
 ## Notes and ideas (battery)
 
+- **Battery: ~3000 mAh replacement** (`battery capacity: 2900` in config.cfg; stock is 400–600 mAh), so a full
+  playback run probably takes 60–100+ h (3–5 days). ipodvideo measures **voltage only**, not current.
+- Measuring: `docs/battery-test-protocol.md` (Battery Bench plugin, logs to `/battery_bench.txt` once a minute),
+  results go to `measurements/` + `measurements/README.md`.
+- Owner's settings (config.cfg): `brightness: 32` (= max), volume -11 dB, shuffle on, theme PodOne, statusbar off.
+  Everything else is default.
+
 - The iFlash reports ATA power management **unsupported**, so ATA standby/sleep commands may do nothing. ipodvideo has
   `HAVE_ATA_POWER_OFF` (Rockbox can cut power to the drive): check whether that's actually used/effective with the iFlash.
 
