@@ -172,7 +172,17 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
    needed. Rockbox already has softlock (`apps/action.c`, `apps/action.h`), but it's compiled only when
    `!HAS_BUTTON_HOLD`; ipodvideo has `HAS_BUTTON_HOLD`. Plan: enable it alongside hold, map a combo in
    `apps/keymaps/keymap-ipod.c` (avoid Menu+Select = hardware reset, Select+Play at boot = disk mode), possibly
-   ignore the broken switch. To ask: how exactly the switch is broken (stuck? random toggles?).
+   ignore the broken switch.
+   **Switch state (owner, 2026-12-08):** it slides freely but the iPod **always reads unlocked** (since a drop). Hold is
+   read in `firmware/target/arm/ipod/button-clickwheel.c` `button_hold()`: `GPIOA_INPUT_VAL & 0x20` (low = hold),
+   so that line is stuck high: contact or connection broken (on the 5G the hold switch shares the headphone-jack flex).
+   It never locks by itself, so no conflict with a software lock.
+   **Chosen approach:** don't define `HAS_BUTTON_HOLD` for our ipodvideo (one change in
+   `firmware/target/arm/ipod/button-target.h`, behind a custom flag), so all the existing softlock code
+   (~40 `#ifndef HAS_BUTTON_HOLD` sites in apps/, settings menu "Advanced Key Lock", lock icon, autolock) compiles
+   as on players without a switch. Then map `ACTION_STD_KEYLOCK` in `apps/keymaps/keymap-ipod.c`.
+   iPod keymap facts: Select+Play = Hotkey (tree + WPS), hold Play = stop, hold Select = context menu,
+   hold Menu = quickscreen, Menu+Select = hardware reset. Free: Menu+Play, Left+Right, Select+Left/Right.
 3. Remove unused features/plugins (games), UI changes.
 
 ## Notes and ideas (battery)
