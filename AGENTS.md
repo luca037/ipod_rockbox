@@ -118,6 +118,11 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   **The stalls happen with both firmwares** (3 in 18 min Apple, 14 in 9 min Rockbox), so they aren't only Rockbox's fault:
   suspect the USB cable/port, or the iFlash/SD stalling on reads. Bit flips were NOT reproduced (1 GiB) yet.
   Test file `stresstest.bin` (1 GiB) left on the iPod for re-verify (`VERIFY_ONLY=1`).
+- **Run 3 (2026-12-08): same 1 GiB file re-read through a CPU USB controller (`0c:00.4`, usb3) instead of the chipset
+  controller (`prom21`, `0a:00.0`, usb6): 0 differences, 0 timeouts, read 14.4 MB/s** (vs ~1.9 MB/s with 14 stalls).
+  So the 30 s stalls came from the **chipset USB port/controller**, not the iPod. **Use a CPU-controller port**
+  (check with `readlink -f /sys/bus/usb/devices/<dev>` → `0000:0c:00.x`). One enumeration timeout still happened
+  when connecting on the new port (harmless, it retried).
 - **Rockbox ATA write path on this iPod (v4.0 code):**
   - `firmware/target/arm/pp/ata-target.h`: ipodvideo uses **UDMA mode 2** (`ATA_MAX_UDMA 2`). Upstream lowered the
     iPod 4G (earlier) and iPod Color (2026-08, 70fd3e1f1) to UDMA 1 "due to reported instabilities".
