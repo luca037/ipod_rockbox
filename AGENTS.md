@@ -149,8 +149,20 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
 
 ## Backlog
 
-1. **Power instrumentation** (in progress, 2026-12-08): counters for time at 30/80 MHz and number of boosts, iFlash
-   power on/off count and powered time, buffer refills, backlight-on time; a debug screen; then extend Battery Bench to log them.
+1. **Power instrumentation** (2026-12-08): step 1 DONE, commit `35ea942ec` on `custom` (patch 0004).
+   `firmware/powerstats.c` + `firmware/export/powerstats.h`, enabled by `HAVE_POWERSTATS` (ipodvideo, not bootloader).
+   States (µs, `USEC_TIMER`, folded every 1 s by a tick task): CPU boosted, CPU 24 MHz, CPU asleep (kernel idle loop,
+   `firmware/kernel/thread.c`; includes the ISRs that run right after wake-up), storage power (`ide_power_enable`
+   in `power-ipod.c`, assumed ON at boot in `ata_init`), storage awake (`ata_set_state()` helper in `ata.c`),
+   backlight (`backlight-nano_video.c`), LCD/BCM (`lcd-video.c`), buffering (`apps/buffering.c` thread loop).
+   Counters: boosts, storage power-ons, wakeups, buffer fills, sectors read/written. Init in `apps/main.c`.
+   Debug screen **System → Debug → Power stats** (hold Select = reset, Left = exit). +2 KB binary.
+   Verified: builds clean, every hook present in the disassembly. **Not yet run on the device** (baseline battery run
+   in progress; connecting USB would spoil it). In the simulator only "Buffering"/elapsed are live (the other hooks
+   are in hardware drivers).
+   Next steps: try on the device, then extend Battery Bench to log the counters every minute.
+   Idea found on the way: `system-pp502x.c` has a disabled (`#if 0`) CPUFREQ_NORMAL = 24 MHz **without PLL**
+   variant: possible power saving (UDMA 2 is said to need 30 MHz; UDMA 1 is OK at 24 MHz).
 2. **Software keylock** (owner's request): the **hold switch is broken**, so a button combination to lock/unlock is
    needed. Rockbox already has softlock (`apps/action.c`, `apps/action.h`), but it's compiled only when
    `!HAS_BUTTON_HOLD`; ipodvideo has `HAS_BUTTON_HOLD`. Plan: enable it alongside hold, map a combo in
@@ -178,6 +190,9 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
     `ata_disk_can_sleep() || canflush`**. Open question: does the iFlash (PM "unsupported") ever get powered off?
   - Buffering: `apps/buffering.c` + `apps/playback.c` `audio_update_filebuf_watermark()`: fill the big RAM buffer, let
     storage sleep, refill when the buffer is `spinup + 5 s + 2*buffer_margin` seconds from empty (iFlash spinup = 0).
+  - **iFlash power-off, by reading the code:** `ata_disk_can_sleep()` (IDENTIFY words 82/85 bit 3) is false for the iFlash,
+    so `ata_perform_sleep()` skips STANDBY IMMEDIATE (returns 0), but the power-off condition is `can_sleep || canflush`
+    and FLUSH CACHE is supported, so the power IS cut 2 s after sleep. To confirm with powerstats on the device.
   - Display: `firmware/backlight.c` (timeout, brightness, fade), `HAVE_LCD_SLEEP` (LCD controller off after the backlight).
   - Battery: `firmware/powermgmt.c` (voltage→level tables, low-battery shutdown, idle poweroff, sleep timer).
 - Owner's settings (config.cfg): `brightness: 32` (= max), volume -11 dB, shuffle on, theme PodOne, statusbar off.

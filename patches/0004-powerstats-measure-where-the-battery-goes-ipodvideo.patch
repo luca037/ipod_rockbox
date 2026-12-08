@@ -1,0 +1,745 @@
+From 35ea942ec28fa0dc784e5917099e2d3c7e3be982 Mon Sep 17 00:00:00 2001
+From: luca <lucapiai98@proton.me>
+Date: Tue, 8 Dec 2026 17:55:49 +0100
+Subject: [PATCH 4/4] powerstats: measure where the battery goes (ipodvideo)
+
+New firmware/powerstats.c: time spent in each power-relevant state and
+event counters, measured with the 1 MHz USEC_TIMER (folded into 64-bit
+totals once per second by a tick task, so the 32-bit wrap is harmless).
+
+States: CPU boosted (80 MHz), CPU at 24 MHz, main core asleep in the
+idle loop, storage powered, storage awake (ATA_ON), backlight, LCD (BCM)
+powered, buffering thread filling.
+Counters: boosts, storage power-ons, storage wakeups, buffer fills,
+sectors read/written.
+
+Hooks are one-line macros that compile to nothing without
+HAVE_POWERSTATS, which is defined only for ipodvideo (not bootloader).
+ata_state changes now go through ata_set_state().
+
+New debug screen: System > Debug > Power stats (hold Select = reset,
+Left = exit).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ apps/buffering.c                              |  13 ++
+ apps/debug_menu.c                             |  58 +++++++
+ apps/main.c                                   |   7 +
+ firmware/SOURCES                              |   3 +
+ firmware/drivers/ata.c                        |  33 ++--
+ firmware/export/config/ipodvideo.h            |   5 +
+ firmware/export/powerstats.h                  |  79 ++++++++++
+ firmware/kernel/thread.c                      |  14 ++
+ firmware/powerstats.c                         | 149 ++++++++++++++++++
+ .../target/arm/ipod/backlight-nano_video.c    |   2 +
+ firmware/target/arm/ipod/power-ipod.c         |   8 +
+ firmware/target/arm/ipod/video/lcd-video.c    |   5 +
+ firmware/target/arm/pp/system-pp502x.c        |   7 +
+ 13 files changed, 374 insertions(+), 9 deletions(-)
+ create mode 100644 firmware/export/powerstats.h
+ create mode 100644 firmware/powerstats.c
+
+diff --git a/apps/buffering.c b/apps/buffering.c
+index 9a52d60b3..e05d3772b 100644
+--- a/apps/buffering.c
++++ b/apps/buffering.c
+@@ -36,6 +36,7 @@
+ #include "playback.h"
+ #endif
+ #include "buffering.h"
++#include "powerstats.h"
+ #include "linked_list.h"
+ 
+ /* Define LOGF_ENABLE to enable logf output in this file */
+@@ -1572,9 +1573,21 @@ static void NORETURN_ATTR buffering_thread(void)
+ {
+     bool filling = false;
+     struct queue_event ev;
++#ifdef HAVE_POWERSTATS
++    bool ps_filling = false;
++#endif
+ 
+     while (true)
+     {
++#ifdef HAVE_POWERSTATS
++        if (filling != ps_filling)
++        {
++            if (filling)
++                POWERSTATS_ADD(PC_BUFFER_FILLS, 1);
++            POWERSTATS_SET(PS_BUFFERING, filling);
++            ps_filling = filling;
++        }
++#endif
+         if (num_handles > 0) {
+             if (!filling) {
+                 cancel_cpu_boost();
+diff --git a/apps/debug_menu.c b/apps/debug_menu.c
+index b267930b1..eb446aa22 100644
+--- a/apps/debug_menu.c
++++ b/apps/debug_menu.c
+@@ -33,6 +33,7 @@
+ #include "debug.h"
+ #include "thread.h"
+ #include "powermgmt.h"
++#include "powerstats.h"
+ #include "system.h"
+ #include "font.h"
+ #include "audio.h"
+@@ -843,6 +844,60 @@ static bool dbg_cpufreq(void)
+ }
+ #endif /* HAVE_ADJUSTABLE_CPU_FREQ */
+ 
++#ifdef HAVE_POWERSTATS
++/* Custom build: power statistics (firmware/powerstats.c).
++   Left = exit, hold Select = reset the counters. */
++static bool dbg_powerstats(void)
++{
++    struct powerstats st;
++    bool done = false;
++
++    lcd_setfont(FONT_SYSFIXED);
++
++    while (!done)
++    {
++        int line = 0;
++        powerstats_get(&st);
++        unsigned long secs = st.elapsed_us / 1000000;
++        uint64_t elapsed = st.elapsed_us ? st.elapsed_us : 1;
++
++        lcd_clear_display();
++        lcd_putsf(0, line++, "Power stats  (hold Select: reset)");
++        lcd_putsf(0, line++, "Elapsed: %lu:%02lu:%02lu",
++                  secs / 3600, (secs / 60) % 60, secs % 60);
++        lcd_putsf(0, line++, "Battery: %d mV  CPU: %ld MHz",
++                  battery_voltage(), FREQ / 1000000);
++        line++;
++        for (int i = 0; i < PS_NUM_STATES; i++)
++        {
++            unsigned long s = st.state_us[i] / 1000000;
++            unsigned permille = st.state_us[i] * 1000 / elapsed;
++            lcd_putsf(0, line++, "%-14s %c %3u.%u%% %5lu:%02lu",
++                      powerstats_state_name(i), st.state_on[i] ? '*' : ' ',
++                      permille / 10, permille % 10, s / 60, s % 60);
++        }
++        line++;
++        for (int i = 0; i < PC_NUM_COUNTERS; i++)
++            lcd_putsf(0, line++, "%-18s %10lu", powerstats_counter_name(i),
++                      (unsigned long)st.count[i]);
++        lcd_update();
++
++        switch (get_action(CONTEXT_STD, HZ / 2))
++        {
++            case ACTION_STD_CONTEXT:
++                powerstats_reset();
++                splash(HZ / 2, "Power stats reset");
++                break;
++            case ACTION_STD_CANCEL:
++                done = true;
++                break;
++        }
++    }
++    lcd_setfont(FONT_UI);
++    return false;
++}
++#endif /* HAVE_POWERSTATS */
++
+ #if defined(HAVE_TSC2100) && (CONFIG_PLATFORM & PLATFORM_NATIVE)
+ #include "tsc2100.h"
+ static const char* tsc2100_debug_getname(int selected_item, void * data,
+@@ -2742,6 +2797,9 @@ static const struct {
+ #ifdef HAVE_ADJUSTABLE_CPU_FREQ
+         { "CPU frequency", dbg_cpufreq },
+ #endif
++#ifdef HAVE_POWERSTATS
++        { "Power stats", dbg_powerstats },
++#endif
+ #if CONFIG_CPU == IMX31L
+         { "DVFS/DPTC", __dbg_dvfs_dptc },
+ #endif
+diff --git a/apps/main.c b/apps/main.c
+index 454ff907b..9a50fd56c 100644
+--- a/apps/main.c
++++ b/apps/main.c
+@@ -40,6 +40,7 @@
+ #include "usb.h"
+ #include "wifi.h"
+ #include "powermgmt.h"
++#include "powerstats.h"
+ #include "adc.h"
+ #include "i2c.h"
+ #ifndef DEBUG
+@@ -391,6 +392,9 @@ static void init(void)
+     system_init();
+     core_allocator_init();
+     kernel_init();
++#ifdef HAVE_POWERSTATS
++    powerstats_init();
++#endif
+ #ifdef APPLICATION
+     paths_init();
+ #endif
+@@ -475,6 +479,9 @@ static void init(void)
+     system_init();
+     core_allocator_init();
+     kernel_init();
++#ifdef HAVE_POWERSTATS
++    powerstats_init();
++#endif
+ 
+ #if defined(HAVE_BOOTDATA) && !defined(BOOTLOADER)
+     verify_boot_data();
+diff --git a/firmware/SOURCES b/firmware/SOURCES
+index f147ff731..fe6a3b4f6 100644
+--- a/firmware/SOURCES
++++ b/firmware/SOURCES
+@@ -12,6 +12,9 @@ buflib_malloc.c
+ core_alloc.c
+ general.c
+ powermgmt.c
++#ifdef HAVE_POWERSTATS
++powerstats.c
++#endif
+ #if (CONFIG_PLATFORM & PLATFORM_HOSTED)
+ 
+ #ifdef __linux__
+diff --git a/firmware/drivers/ata.c b/firmware/drivers/ata.c
+index 86b596bf9..696ee0380 100644
+--- a/firmware/drivers/ata.c
++++ b/firmware/drivers/ata.c
+@@ -31,6 +31,7 @@
+ #include "power.h"
+ #include "string.h"
+ #include "ata-driver.h"
++#include "powerstats.h"
+ #include "ata-defines.h"
+ #include "fs_defines.h"
+ #include "storage.h"
+@@ -90,6 +91,17 @@ enum {
+ 
+ static int ata_state = ATA_BOOT;
+ 
++/* Every ata_state change goes through here (custom build: power stats) */
++static inline void ata_set_state(int state)
++{
++#ifdef HAVE_POWERSTATS
++    if (state == ATA_ON && ata_state != ATA_ON)
++        POWERSTATS_ADD(PC_STORAGE_WAKEUPS, 1);
++    POWERSTATS_SET(PS_STORAGE_AWAKE, state == ATA_ON);
++#endif
++    ata_state = state;
++}
++
+ static struct mutex ata_mutex SHAREDBSS_ATTR;
+ static int ata_device; /* device 0 (master) or 1 (slave) */
+ 
+@@ -397,6 +409,8 @@ static int ata_transfer_sectors(uint64_t start,
+     bool usedma = false;
+ #endif
+ 
++    POWERSTATS_ADD(write ? PC_SECTORS_WRITTEN : PC_SECTORS_READ, incount);
++
+     if (start + incount > total_sectors) {
+         ret = -1;
+         goto error;
+@@ -409,7 +423,7 @@ static int ata_transfer_sectors(uint64_t start,
+     if (ata_state < ATA_ON) {
+         spinup_start = current_tick;
+         int state = ata_state;
+-        ata_state = ATA_SPINUP;
++        ata_set_state(ATA_SPINUP);
+         if (ata_perform_wakeup(state)) {
+             ret = -2;
+             goto error;
+@@ -497,7 +511,7 @@ static int ata_transfer_sectors(uint64_t start,
+             }
+ 
+             if (ata_state == ATA_SPINUP) {
+-                ata_state = ATA_ON;
++                ata_set_state(ATA_ON);
+                 spinup_time = current_tick - spinup_start;
+             }
+         }
+@@ -525,7 +539,7 @@ static int ata_transfer_sectors(uint64_t start,
+                 }
+ 
+                 if (ata_state == ATA_SPINUP) {
+-                    ata_state = ATA_ON;
++                    ata_set_state(ATA_ON);
+                     spinup_time = current_tick - spinup_start;
+                 }
+ 
+@@ -588,7 +602,7 @@ static int ata_transfer_sectors(uint64_t start,
+ 
+     if (ret < 0 && ata_state == ATA_SPINUP) {
+         /* bailed out before updating */
+-        ata_state = ATA_ON;
++        ata_set_state(ATA_ON);
+     }
+ 
+     return ret;
+@@ -688,7 +702,7 @@ void ata_sleepnow(void)
+         mutex_lock(&ata_mutex);
+         if (ata_state == ATA_ON) {
+             if (!ata_perform_flush_cache() && !ata_perform_sleep()) {
+-                ata_state = ATA_SLEEPING;
++                ata_set_state(ATA_SLEEPING);
+ #ifdef HAVE_ATA_POWER_OFF
+                 if (ata_disk_can_sleep() || canflush) {
+                     power_off_tick = current_tick + ATA_POWER_OFF_TIMEOUT;
+@@ -1067,13 +1081,14 @@ int STORAGE_INIT_ATTR ata_init(void)
+     ata_enable(true);
+ 
+     if (ata_state == ATA_BOOT) {
+-        ata_state = ATA_OFF;
++        ata_set_state(ATA_OFF);
+ 
+         if (!ide_powered()) /* somebody has switched it off */
+         {
+             ide_power_enable(true);
+             sleep(HZ/4); /* allow voltage to build up */
+         }
++        POWERSTATS_SET(PS_STORAGE_POWER, true);
+ 
+ #ifdef HAVE_ATA_DMA
+         /* DMA requires INTRQ be enabled */
+@@ -1143,7 +1158,7 @@ int STORAGE_INIT_ATTR ata_init(void)
+             goto error;
+         }
+ #endif
+-        ata_state = ATA_ON;
++        ata_set_state(ATA_ON);
+         keep_ata_active();
+     }
+ 
+@@ -1256,7 +1271,7 @@ int ata_event(long id, intptr_t data)
+                 mutex_lock(&ata_mutex);
+                 logf("ata OFF %ld", current_tick);
+                 ide_power_enable(false);
+-                ata_state = ATA_OFF;
++                ata_set_state(ATA_OFF);
+                 mutex_unlock(&ata_mutex);
+             }
+ #endif
+@@ -1281,7 +1296,7 @@ int ata_event(long id, intptr_t data)
+             if (ata_state < ATA_ON) {
+                 ata_led(true);
+                 if (!(rc = ata_perform_wakeup(ata_state))) {
+-                    ata_state = ATA_ON;
++                    ata_set_state(ATA_ON);
+                 }
+                 ata_led(false);
+             }
+diff --git a/firmware/export/config/ipodvideo.h b/firmware/export/config/ipodvideo.h
+index 8ae995939..ba076d9a9 100644
+--- a/firmware/export/config/ipodvideo.h
++++ b/firmware/export/config/ipodvideo.h
+@@ -208,6 +208,11 @@
+ /* Define this if you have adjustable CPU frequency */
+ #define HAVE_ADJUSTABLE_CPU_FREQ
+ 
++/* Custom build: power statistics (firmware/powerstats.c) */
++#ifndef BOOTLOADER
++#define HAVE_POWERSTATS
++#endif
++
+ /* Define this if you can read an absolute wheel position */
+ #define HAVE_WHEEL_POSITION
+ 
+diff --git a/firmware/export/powerstats.h b/firmware/export/powerstats.h
+new file mode 100644
+index 000000000..8c789f1cd
+--- /dev/null
++++ b/firmware/export/powerstats.h
+@@ -0,0 +1,79 @@
++/***************************************************************************
++ *             __________               __   ___.
++ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
++ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
++ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
++ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
++ *                     \/            \/     \/    \/            \/
++ *
++ * Power statistics: how long each power-relevant component spends in each
++ * state (CPU boosted, core asleep, storage powered, backlight on, ...) and
++ * event counters, to find out where the battery goes.
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ *
++ ****************************************************************************/
++#ifndef POWERSTATS_H
++#define POWERSTATS_H
++
++#include <stdbool.h>
++#include <stdint.h>
++#include "config.h"
++
++/* Time-accounted states: each is either on or off at any moment */
++enum powerstats_state
++{
++    PS_CPU_BOOST = 0,   /* CPU clock at CPUFREQ_MAX */
++    PS_CPU_LOW,         /* CPU clock at CPUFREQ_DEFAULT (no PLL) */
++    PS_CPU_SLEEP,       /* main core halted in the kernel idle loop */
++    PS_STORAGE_POWER,   /* storage device powered */
++    PS_STORAGE_AWAKE,   /* ATA state ON (not sleeping/off) */
++    PS_BACKLIGHT,       /* backlight enabled */
++    PS_LCD,             /* LCD controller powered */
++    PS_BUFFERING,       /* buffering thread is filling the file buffer */
++    PS_NUM_STATES
++};
++
++/* Event counters */
++enum powerstats_counter
++{
++    PC_BOOSTS = 0,      /* switches to CPUFREQ_MAX */
++    PC_STORAGE_POWERON, /* storage power switched on */
++    PC_STORAGE_WAKEUPS, /* ATA state changes to ON */
++    PC_BUFFER_FILLS,    /* buffer fill episodes started */
++    PC_SECTORS_READ,
++    PC_SECTORS_WRITTEN,
++    PC_NUM_COUNTERS
++};
++
++struct powerstats
++{
++    uint64_t elapsed_us;                /* time since the last reset */
++    uint64_t state_us[PS_NUM_STATES];   /* time spent "on", per state */
++    bool     state_on[PS_NUM_STATES];   /* current state */
++    uint32_t count[PC_NUM_COUNTERS];
++};
++
++#ifdef HAVE_POWERSTATS
++void powerstats_init(void);
++void powerstats_reset(void);
++void powerstats_set(enum powerstats_state s, bool on);
++void powerstats_add(enum powerstats_counter c, unsigned int n);
++void powerstats_get(struct powerstats *out);
++const char *powerstats_state_name(enum powerstats_state s);
++const char *powerstats_counter_name(enum powerstats_counter c);
++
++#define POWERSTATS_SET(s, on)   powerstats_set((s), (on))
++#define POWERSTATS_ADD(c, n)    powerstats_add((c), (n))
++#else
++#define POWERSTATS_SET(s, on)   do { } while (0)
++#define POWERSTATS_ADD(c, n)    do { } while (0)
++#endif /* HAVE_POWERSTATS */
++
++#endif /* POWERSTATS_H */
+diff --git a/firmware/kernel/thread.c b/firmware/kernel/thread.c
+index 25677c79f..fe34057b4 100644
+--- a/firmware/kernel/thread.c
++++ b/firmware/kernel/thread.c
+@@ -30,6 +30,7 @@
+ 
+ #include "thread-internal.h"
+ #include "kernel.h"
++#include "powerstats.h"
+ #include "cpu.h"
+ #include "string.h"
+ #ifdef RB_PROFILE
+@@ -1047,7 +1048,20 @@ void switch_thread(void)
+         
+         /* Enter sleep mode to reduce power usage */
+         RTR_UNLOCK(corep);
++#ifdef HAVE_POWERSTATS
++#if NUM_CORES > 1
++        const bool ps_main_core = (core == CPU);
++#else
++        const bool ps_main_core = true;
++#endif
++        if (ps_main_core)
++            POWERSTATS_SET(PS_CPU_SLEEP, true);
++#endif
+         core_sleep(IF_COP(core));
++#ifdef HAVE_POWERSTATS
++        if (ps_main_core)
++            POWERSTATS_SET(PS_CPU_SLEEP, false);
++#endif
+ 
+         /* Awakened by interrupt or other CPU */
+     }
+diff --git a/firmware/powerstats.c b/firmware/powerstats.c
+new file mode 100644
+index 000000000..05250b030
+--- /dev/null
++++ b/firmware/powerstats.c
+@@ -0,0 +1,149 @@
++/***************************************************************************
++ *             __________               __   ___.
++ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
++ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
++ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
++ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
++ *                     \/            \/     \/    \/            \/
++ *
++ * Power statistics, see powerstats.h.
++ *
++ * Time is measured with the 1 MHz USEC_TIMER where the hardware has one,
++ * otherwise with current_tick. USEC_TIMER is 32 bits and wraps every ~71
++ * minutes, so a tick task "folds" the time of every active state into the
++ * 64-bit totals once per second; transitions do the same.
++ *
++ * All updates happen on the main core (every thread that calls in runs on
++ * CPU), so disabling interrupts is enough to keep the data consistent with
++ * the tick task.
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ *
++ ****************************************************************************/
++#include <string.h>
++#include "config.h"
++#include "system.h"
++#include "kernel.h"
++#include "powerstats.h"
++
++static struct
++{
++    uint32_t last_fold;             /* timestamp of the last fold */
++    uint64_t elapsed_us;
++    uint64_t state_us[PS_NUM_STATES];
++    bool     state_on[PS_NUM_STATES];
++    uint32_t count[PC_NUM_COUNTERS];
++} ps;
++
++static inline uint32_t ps_now(void)
++{
++#ifdef USEC_TIMER
++    return USEC_TIMER;
++#else
++    return (uint32_t)current_tick * (1000000 / HZ);
++#endif
++}
++
++/* Add the time since the last fold to the elapsed total and to every state
++   that is on. Must be called with interrupts disabled. */
++static void fold(uint32_t now)
++{
++    uint32_t delta = now - ps.last_fold; /* unsigned: correct across a wrap */
++    ps.last_fold = now;
++    ps.elapsed_us += delta;
++    for (int i = 0; i < PS_NUM_STATES; i++)
++        if (ps.state_on[i])
++            ps.state_us[i] += delta;
++}
++
++static void powerstats_tick(void)
++{
++    static int ticks = 0;
++    if (++ticks < HZ)
++        return;
++    ticks = 0;
++    /* tick tasks run in interrupt context: no need to disable irqs */
++    fold(ps_now());
++}
++
++void powerstats_set(enum powerstats_state s, bool on)
++{
++    int oldlevel = disable_irq_save();
++    if (ps.state_on[s] != on)
++    {
++        fold(ps_now());
++        ps.state_on[s] = on;
++    }
++    restore_irq(oldlevel);
++}
++
++void powerstats_add(enum powerstats_counter c, unsigned int n)
++{
++    int oldlevel = disable_irq_save();
++    ps.count[c] += n;
++    restore_irq(oldlevel);
++}
++
++/* Clear totals and counters but keep the current on/off states */
++void powerstats_reset(void)
++{
++    int oldlevel = disable_irq_save();
++    ps.last_fold = ps_now();
++    ps.elapsed_us = 0;
++    memset(ps.state_us, 0, sizeof(ps.state_us));
++    memset(ps.count, 0, sizeof(ps.count));
++    restore_irq(oldlevel);
++}
++
++void powerstats_get(struct powerstats *out)
++{
++    int oldlevel = disable_irq_save();
++    fold(ps_now());
++    out->elapsed_us = ps.elapsed_us;
++    memcpy(out->state_us, ps.state_us, sizeof(ps.state_us));
++    memcpy(out->state_on, ps.state_on, sizeof(ps.state_on));
++    memcpy(out->count, ps.count, sizeof(ps.count));
++    restore_irq(oldlevel);
++}
++
++const char *powerstats_state_name(enum powerstats_state s)
++{
++    static const char * const names[PS_NUM_STATES] =
++    {
++        [PS_CPU_BOOST]     = "CPU boosted",
++        [PS_CPU_LOW]       = "CPU 24MHz",
++        [PS_CPU_SLEEP]     = "CPU asleep",
++        [PS_STORAGE_POWER] = "Storage power",
++        [PS_STORAGE_AWAKE] = "Storage awake",
++        [PS_BACKLIGHT]     = "Backlight",
++        [PS_LCD]           = "LCD on",
++        [PS_BUFFERING]     = "Buffering",
++    };
++    return names[s];
++}
++
++const char *powerstats_counter_name(enum powerstats_counter c)
++{
++    static const char * const names[PC_NUM_COUNTERS] =
++    {
++        [PC_BOOSTS]          = "Boosts",
++        [PC_STORAGE_POWERON] = "Storage power-ons",
++        [PC_STORAGE_WAKEUPS] = "Storage wakeups",
++        [PC_BUFFER_FILLS]    = "Buffer fills",
++        [PC_SECTORS_READ]    = "Sectors read",
++        [PC_SECTORS_WRITTEN] = "Sectors written",
++    };
++    return names[c];
++}
++
++void powerstats_init(void)
++{
++    powerstats_reset();
++    tick_add_task(powerstats_tick);
++}
+diff --git a/firmware/target/arm/ipod/backlight-nano_video.c b/firmware/target/arm/ipod/backlight-nano_video.c
+index e2e9bf034..d79538411 100644
+--- a/firmware/target/arm/ipod/backlight-nano_video.c
++++ b/firmware/target/arm/ipod/backlight-nano_video.c
+@@ -33,6 +33,7 @@
+ #include "timer.h"
+ #include "backlight.h"
+ #include "backlight-target.h"
++#include "powerstats.h"
+ 
+ static int brightness = 1;   /* 1 to 32 */
+ static int current_dim = 16; /* default after enabling the backlight dimmer */
+@@ -100,6 +101,7 @@ void _backlight_hw_enable(bool on)
+         sleep(HZ/20);
+     }
+     enabled = on;
++    POWERSTATS_SET(PS_BACKLIGHT, on);
+ }
+ 
+ /* Switch the backlight on. Works only if the backlight circuit is enabled.
+diff --git a/firmware/target/arm/ipod/power-ipod.c b/firmware/target/arm/ipod/power-ipod.c
+index 34adf3315..0a3008e53 100644
+--- a/firmware/target/arm/ipod/power-ipod.c
++++ b/firmware/target/arm/ipod/power-ipod.c
+@@ -24,6 +24,7 @@
+ #include "kernel.h"
+ #include "system.h"
+ #include "power.h"
++#include "powerstats.h"
+ #include "logf.h"
+ #include "pcf50605.h"
+ #include "usb.h"
+@@ -96,6 +97,13 @@ bool charging_state(void) {
+ 
+ void ide_power_enable(bool on)
+ {
++#ifdef HAVE_POWERSTATS
++    static bool ps_powered = false;
++    if (on && !ps_powered)
++        POWERSTATS_ADD(PC_STORAGE_POWERON, 1);
++    ps_powered = on;
++    POWERSTATS_SET(PS_STORAGE_POWER, on);
++#endif
+ #if defined(IPOD_1G2G) || defined(IPOD_3G)
+     if (on)
+         GPIOC_OUTPUT_VAL &= ~0x40;
+diff --git a/firmware/target/arm/ipod/video/lcd-video.c b/firmware/target/arm/ipod/video/lcd-video.c
+index 27d889aaf..32b694675 100644
+--- a/firmware/target/arm/ipod/video/lcd-video.c
++++ b/firmware/target/arm/ipod/video/lcd-video.c
+@@ -28,6 +28,7 @@
+ 
+ #include <sys/types.h> /* off_t */
+ #include "config.h"
++#include "powerstats.h"
+ #include "cpu.h"
+ #include "lcd.h"
+ #include "kernel.h"
+@@ -364,6 +365,7 @@ void lcd_init_device(void)
+     {
+         /* BCM is powered.  Assume it is initialized. */
+         lcd_state.display_on = true;
++        POWERSTATS_SET(PS_LCD, true);
+         tick_add_task(&lcd_tick);
+     }
+     else
+@@ -373,6 +375,7 @@ void lcd_init_device(void)
+          */
+         lcd_state.update_timeout = current_tick;
+         lcd_state.display_on = false;
++        POWERSTATS_SET(PS_LCD, false);
+         lcd_awake();
+     }
+ #else /* !HAVE_LCD_SLEEP */
+@@ -612,6 +615,7 @@ void lcd_awake(void)
+         /* Start the first LCD update, which also initializes the LCD */
+         lcd_state.state = LCD_INITIAL;
+         lcd_state.display_on = true;
++        POWERSTATS_SET(PS_LCD, true);
+         lcd_update();
+         lcd_state.update_timeout = current_tick + BCM_LCDINIT_TIMEOUT;
+ 
+@@ -631,6 +635,7 @@ void lcd_sleep(void)
+     if (lcd_state.display_on && flash_vmcs_length != 0)
+     {
+         lcd_state.display_on = false;
++        POWERSTATS_SET(PS_LCD, false);
+ 
+         /* Wait for BCM to finish work */
+         while (lcd_state.state != LCD_INITIAL && lcd_state.state != LCD_IDLE)
+diff --git a/firmware/target/arm/pp/system-pp502x.c b/firmware/target/arm/pp/system-pp502x.c
+index fb6fe28d9..7acc4fe05 100644
+--- a/firmware/target/arm/pp/system-pp502x.c
++++ b/firmware/target/arm/pp/system-pp502x.c
+@@ -19,6 +19,7 @@
+  *
+  ****************************************************************************/
+ #include "system.h"
++#include "powerstats.h"
+ #include "thread.h"
+ #include "i2s.h"
+ #include "i2c-pp.h"
+@@ -361,6 +362,10 @@ void set_cpu_frequency(long frequency)
+ static void pp_set_cpu_frequency(long frequency)
+ #endif
+ {
++#ifdef HAVE_POWERSTATS
++    if (frequency == CPUFREQ_MAX && cpu_frequency != CPUFREQ_MAX)
++        POWERSTATS_ADD(PC_BOOSTS, 1);
++#endif
+     switch (frequency)
+     {
+       /* Note1: The PP5022 PLL must be run at >= 96MHz
+@@ -467,6 +472,8 @@ static void pp_set_cpu_frequency(long frequency)
+         DEV_INIT2    &= ~INIT_PLL;   /* disable PLL power */
+         break;
+     }
++    POWERSTATS_SET(PS_CPU_BOOST, cpu_frequency == CPUFREQ_MAX);
++    POWERSTATS_SET(PS_CPU_LOW, cpu_frequency == CPUFREQ_DEFAULT);
+ }
+ #endif /* !BOOTLOADER || (SANSA_E200 || SANSA_C200 || PHILIPS_SA9200) */
+ 
+-- 
+2.56.1
+
