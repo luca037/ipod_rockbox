@@ -32,3 +32,8 @@ Rockbox plugin **Battery Bench** (`apps/plugins/battery_bench.c`, on the device 
 - Runtime is the main number. With the ~3000 mAh battery a full run can take several days.
 - The voltage curve (mV vs. time) gives a second comparison: the average slope in the middle of the curve
   (where Li-ion discharge is roughly linear) estimates the average power draw over a shorter time.
+
+## Analysis
+`tools/battery_log.py measurements/<file>.txt --plot measurements/<file>.png`
+prints duration, voltage/level start→end, end reason, voltage slope (mV/h), and warns about samples taken with
+charger/USB attached or missing samples. Several files/runs can go in one call to compare them on one plot.

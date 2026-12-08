@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Parse and summarize Rockbox Battery Bench logs (/battery_bench.txt).
+
+The plugin (apps/plugins/battery_bench.c) appends one line per minute. On ipodvideo:
+    HH:MM:SS,  secs,  level%,  HH:MM (time left),  voltage_mV,  A,  C,  U
+where A = charger attached, C = charging, U = USB power ('-' when not).
+One file can hold several runs: each starts with a "# Battery bench run for ..." header
+and may end with "--Battery bench ended, reason: ...--".
+
+Usage:
+    tools/battery_log.py LOG [LOG ...]                 summary of every run
+    tools/battery_log.py LOG --plot out.png            also draw voltage + level vs. time
+    tools/battery_log.py LOG --window 2 14             voltage slope only between hour 2 and 14
+    tools/battery_log.py LOG --runs 2,3                only these runs (numbered as listed)
+"""
+import argparse
+import re
+import sys
+
+LINE = re.compile(r"^\s*\d+:\d\d:\d\d,\s*(\d+),\s*(\d+)%,\s*(\d+):(\d\d),\s*(\d+)"
+                  r"(?:,\s*([A-])\s*,\s*([C-]))?(?:,\s*([U-]))?\s*$")
+HEADER = re.compile(r"^# Battery bench run for (.*?) version (\S+)")
+END = re.compile(r"^--Battery bench ended, reason: (.*)--")
+
+
+def parse(path):
+    runs, cur = [], None
+    for raw in open(path, errors="replace"):
+        line = raw.rstrip("\n")
+        m = HEADER.match(line)
+        if m:
+            cur = {"file": path, "model": m.group(1), "version": m.group(2),
+                   "samples": [], "end": None}
+            runs.append(cur)
+            continue
+        m = END.match(line)
+        if m and cur:
+            cur["end"] = m.group(1)
+            continue
+        m = LINE.match(line)
+        if m:
+            if cur is None:  # data without a header: keep it anyway
+                cur = {"file": path, "model": "?", "version": "?", "samples": [], "end": None}
+                runs.append(cur)
+            secs, level, eh, em, mv, a, c, u = m.groups()
+            cur["samples"].append({
+                "secs": int(secs), "level": int(level), "eta_min": int(eh) * 60 + int(em),
+                "mv": int(mv), "power": any(f not in (None, "-") for f in (a, c, u)),
+            })
+    return [r for r in runs if r["samples"]]
+
+
+def slope_mv_per_hour(samples, lo_h=None, hi_h=None):
+    """Least-squares slope of voltage vs. time, in mV/h (negative = discharging)."""
+    pts = [(s["secs"] / 3600, s["mv"]) for s in samples
+           if not s["power"] and (lo_h is None or s["secs"] / 3600 >= lo_h)
+           and (hi_h is None or s["secs"] / 3600 <= hi_h)]
+    if len(pts) < 10:
+        return None, len(pts)
+    n = len(pts)
+    mx = sum(p[0] for p in pts) / n
+    my = sum(p[1] for p in pts) / n
+    sxx = sum((p[0] - mx) ** 2 for p in pts)
+    if sxx == 0:
+        return None, n
+    return sum((p[0] - mx) * (p[1] - my) for p in pts) / sxx, n
+
+
+def summarize(i, run, window):
+    s = run["samples"]
+    hours = s[-1]["secs"] / 3600
+    gaps = [(a["secs"], b["secs"]) for a, b in zip(s, s[1:]) if b["secs"] - a["secs"] > 150]
+    powered = sum(x["power"] for x in s)
+    print(f"Run {i}: {run['file']}  ({run['model']}, version {run['version']})")
+    print(f"  duration     {hours:6.2f} h  ({int(hours)}h{int(hours % 1 * 60):02d}m), {len(s)} samples")
+    print(f"  voltage      {s[0]['mv']} -> {s[-1]['mv']} mV,  level {s[0]['level']}% -> {s[-1]['level']}%")
+    print(f"  ended        {run['end'] or 'no end line (still running, or log cut short)'}")
+    if window:
+        slope, n = slope_mv_per_hour(s, *window)
+        where = f"hours {window[0]:g}-{window[1]:g}"
+    else:
+        # default window: the middle of the discharge, between 80% and 20% level,
+        # where Li-ion voltage falls roughly linearly
+        mid = [x for x in s if 20 <= x["level"] <= 80]
+        slope, n = slope_mv_per_hour(mid)
+        where = "level 80%-20%"
+    if slope is None:
+        print(f"  slope        not enough samples in {where} ({n})")
+    else:
+        print(f"  slope        {slope:7.2f} mV/h over {where} ({n} samples)")
+    if powered:
+        print(f"  WARNING      {powered} samples with charger/USB attached: the run isn't a clean discharge")
+    for a, b in gaps:
+        print(f"  WARNING      no samples between {a / 3600:.2f} h and {b / 3600:.2f} h")
+    print()
+
+
+def plot(runs, out):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    # categorical slots in fixed order (dataviz reference palette, light mode)
+    colors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+    text, text2, grid = "#191919", "#666666", "#e5e5e5"
+    fig, (ax_v, ax_l) = plt.subplots(2, 1, figsize=(10, 7), sharex=True,
+                                     gridspec_kw={"height_ratios": [3, 2], "hspace": 0.08})
+    for i, run in enumerate(runs):
+        h = [x["secs"] / 3600 for x in run["samples"]]
+        label = f"Run {i + 1}: {run['version']}"
+        c = colors[i % len(colors)]
+        ax_v.plot(h, [x["mv"] for x in run["samples"]], color=c, lw=2, label=label)
+        ax_l.plot(h, [x["level"] for x in run["samples"]], color=c, lw=2, label=label)
+        if len(runs) <= 4:  # direct label at the line end, in text ink
+            ax_v.annotate(f"Run {i + 1}", (h[-1], run["samples"][-1]["mv"]), xytext=(4, 0),
+                          textcoords="offset points", va="center", fontsize=9, color=text)
+    ax_v.set_ylabel("Battery voltage (mV)", color=text2)
+    ax_l.set_ylabel("Level (%)", color=text2)
+    ax_l.set_xlabel("Hours since start", color=text2)
+    ax_l.set_ylim(0, 100)
+    title = "Battery discharge" + ("" if len(runs) > 1 else f": {runs[0]['version']}")
+    ax_v.set_title(title, color=text, loc="left", fontsize=13)
+    for ax in (ax_v, ax_l):
+        ax.grid(True, color=grid, lw=0.8)
+        ax.tick_params(colors=text2)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        for side in ("left", "bottom"):
+            ax.spines[side].set_color(grid)
+    if len(runs) >= 2:
+        ax_v.legend(frameon=False, labelcolor=text)
+    fig.savefig(out, dpi=150, bbox_inches="tight", facecolor="#ffffff")
+    print(f"plot written to {out}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("logs", nargs="+")
+    ap.add_argument("--plot", metavar="PNG")
+    ap.add_argument("--window", nargs=2, type=float, metavar=("FROM_H", "TO_H"),
+                    help="compute the voltage slope only between these hours")
+    ap.add_argument("--runs", help="comma-separated run numbers to keep (1-based, as listed)")
+    a = ap.parse_args()
+
+    runs = [r for path in a.logs for r in parse(path)]
+    if not runs:
+        sys.exit("no runs found")
+    if a.runs:
+        keep = {int(x) for x in a.runs.split(",")}
+        runs = [r for i, r in enumerate(runs, 1) if i in keep]
+    for i, run in enumerate(runs, 1):
+        summarize(i, run, a.window)
+    if a.plot:
+        plot(runs, a.plot)
+
+
+if __name__ == "__main__":
+    main()
