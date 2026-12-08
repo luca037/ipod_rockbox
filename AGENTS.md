@@ -98,6 +98,29 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
 - 2026-12-07: `fsck.vfat -a` fixed the free count. `.rockbox/` cleaned: removed FSCK files, corrupted old copies,
   game data (doom, duke3d, wolf3d, xworld) and MIDI data (patchset, timidity). Game `.rock` plugins are still in
   `rocks/` (they go away with the custom build). The owner is now reseating the ZIF cable (step 3).
+- 2026-12-08: ZIF cable reseated. SD card: **Lexar 800x PRO SDXC UHS-I 64 GB**.
+- **Owner's history:** songs copied with **Rockbox's USB mode got corrupted**; since then the owner uses **Apple's disk
+  mode** (hold Select+Play at boot; USB manufacturer string "Apple" vs. "Rockbox.org" for Rockbox's stack), with no
+  problems. So corruption happens on **Rockbox's** write path only (USB transfers and its own `.rockbox/` writes).
+- **Stress test run 1 (2026-12-08), Apple disk mode, after reseating the cable: 4,294,967,295 bytes written and read back,
+  0 differing bytes.** Write ~3.4 MB/s, read ~3.8 MB/s (both slow: Apple disk mode/adapter limit). So the hardware
+  (cable, iFlash, SD) passes when Apple's firmware drives it. That supports the hypothesis that Rockbox's settings
+  are the problem (but the cable was reseated just before, so a "fixed by reseating" result is also possible: we
+  need a test through Rockbox to tell them apart).
+  Tools: `tools/stresstest.sh SIZE_MB` (<4096, FAT32 limit; `VERIFY_ONLY=1` re-checks the existing file),
+  `tools/analyze_flips.py cmp-log` (maps flips to ATA data lines DD0–DD15). Test file deleted after the run.
+- **Rockbox ATA write path on this iPod (v4.0 code):**
+  - `firmware/target/arm/pp/ata-target.h`: ipodvideo uses **UDMA mode 2** (`ATA_MAX_UDMA 2`). Upstream lowered the
+    iPod 4G (earlier) and iPod Color (2026-08, 70fd3e1f1) to UDMA 1 "due to reported instabilities".
+  - `ata-pp5020.c` `ata_dma_setup()`: since 4b423e21f (2024-04) **writes also use DMA if the drive is detected as SSD**
+    (`ata_disk_isssd()` in `firmware/export/ata.h`, IDENTIFY words 217/168/169). An iFlash likely counts as SSD,
+    so writes are UDMA 2 too, not PIO (the comment in `config/ipodvideo.h` is out of date).
+  - PIO timings: since 27a0cda6a (2024-07) Apple's stock timings are always used, because the faster old ones corrupted
+    data "with mSATA and some SD adapters".
+  - Rockbox Debug menu → disk info shows "SSD detected: yes/no" (`apps/debug_menu.c:1473`).
+  - Plugin `apps/plugins/test_disk.c` can do an on-device write/verify test.
+  - **Hypothesis:** UDMA 2 writes are marginal on this iFlash/cable → DD10/DD11 errors. Candidate fixes for the custom
+    build: cap ipodvideo at UDMA 1, or disable DMA writes. Test on the device before/after.
 
 ## Notes and ideas (battery)
 
