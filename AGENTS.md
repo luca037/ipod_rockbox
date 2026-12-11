@@ -147,6 +147,15 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   - **Hypothesis:** UDMA 2 writes are marginal on this iFlash/cable → DD10/DD11 errors. Candidate fixes for the custom
     build: cap ipodvideo at UDMA 1, or disable DMA writes. Test on the device before/after.
 
+- 2026-12-11: baseline battery run done (49.1 h, see Notes). Patch 0007: `CUSTOM_BATTERY_CALIBRATION` in
+  `config/ipodvideo.h`: voltage→% tables in `firmware/target/arm/ipod/powermgmt-ipod-pcf.c` measured from the run
+  (3373…4110 mV), `CURRENT_NORMAL` 24→59 mA (time left = capacity setting / current; keep `battery capacity: 2900`).
+- **2026-12-11: custom build INSTALLED on the iPod, version `b66f456e85-261211`** (= `custom` at b66f456e8, patches
+  0001–0007: powerstats, Battery Bench power columns, Left+Right key lock, battery calibration), merged over
+  `.rockbox/`. Baseline `.rockbox/` backed up to `backups/rockbox-2bbe1354ed-261207/`. Old log renamed on the iPod to
+  `/battery_bench_baseline_2026-12-08.txt`. **On-device checks still to do**: key lock, Power stats screen
+  (iFlash power-off?), % after full charge (expect 100 % now), then the instrumented battery run from full.
+
 ## Backlog
 
 1. **Power instrumentation** (2026-12-08): step 1 DONE, commit `35ea942ec` on `custom` (patch 0004).

@@ -1,0 +1,77 @@
+From b66f456e85ef21822dce9c0c1f724e7471c99f7e Mon Sep 17 00:00:00 2001
+From: luca <lucapiai98@proton.me>
+Date: Fri, 11 Dec 2026 09:47:14 +0100
+Subject: [PATCH 7/7] ipodvideo: battery % and time-left calibrated for the
+ 3000 mAh battery
+
+Rockbox's level is a pure voltage lookup; the stock ipodvideo tables were
+measured on a 400 mAh battery. On this iPod's replacement battery 100 %
+(4180 mV) is never reached and 0 % (3600 mV) comes ~2 h before shutdown.
+
+New flag CUSTOM_BATTERY_CALIBRATION (config/ipodvideo.h):
+- percent_to_volt_discharge/charge: voltage at each 10 % of remaining
+  playback time, from the 2026-12-08 baseline run (49.1 h, smoothed
+  +-10 min): 3373 ... 4110 mV.
+- CURRENT_NORMAL 24 -> 59 mA: the time-left estimate is the capacity
+  setting divided by this, so 2900 mAh / 59 mA = 49 h at 100 %.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ firmware/export/config/ipodvideo.h            | 12 ++++++++++++
+ firmware/target/arm/ipod/powermgmt-ipod-pcf.c |  8 ++++++++
+ 2 files changed, 20 insertions(+)
+
+diff --git a/firmware/export/config/ipodvideo.h b/firmware/export/config/ipodvideo.h
+index 9eb68dbe9..cd06fcb0b 100644
+--- a/firmware/export/config/ipodvideo.h
++++ b/firmware/export/config/ipodvideo.h
+@@ -161,8 +161,20 @@
+  * if USB/MAIN power is discernable and hardware doesn't compel charging */
+ #define HAVE_USB_CHARGING_ENABLE
+ 
++/* Custom build: battery calibrated for this iPod's ~3000 mAh replacement
++   battery, from the 2026-12-08 baseline run (49.1 h of playback with
++   `battery capacity: 2900`). See measurements/README.md.
++   - voltage -> % tables: firmware/target/arm/ipod/powermgmt-ipod-pcf.c
++   - CURRENT_NORMAL: only feeds the "time left" estimate, which is
++     capacity setting / current; 2900 mAh / 59 mA = 49 h at 100 %. */
++#define CUSTOM_BATTERY_CALIBRATION
++
+ /* define current usage levels */
++#ifdef CUSTOM_BATTERY_CALIBRATION
++#define CURRENT_NORMAL     59  /* measured: 2900 mAh setting / 49.1 h playback */
++#else
+ #define CURRENT_NORMAL     24  /* 30MHz clock, LCD off, accessory supply on */
++#endif
+ #define CURRENT_BACKLIGHT  20  /* FIXME: this needs adjusting */
+ #if defined(HAVE_RECORDING)
+ #define CURRENT_RECORD     35  /* FIXME: this needs adjusting */
+diff --git a/firmware/target/arm/ipod/powermgmt-ipod-pcf.c b/firmware/target/arm/ipod/powermgmt-ipod-pcf.c
+index 32f0539a9..ca0fa1e44 100644
+--- a/firmware/target/arm/ipod/powermgmt-ipod-pcf.c
++++ b/firmware/target/arm/ipod/powermgmt-ipod-pcf.c
+@@ -61,6 +61,10 @@ unsigned short percent_to_volt_discharge[11] =
+ #if   defined(IPOD_NANO)
+     /* measured values */
+     3230, 3620, 3700, 3730, 3750, 3780, 3830, 3890, 3950, 4030, 4160
++#elif defined(IPOD_VIDEO) && defined(CUSTOM_BATTERY_CALIBRATION)
++    /* custom build: measured on this iPod's ~3000 mAh battery, 2026-12-08
++       run, voltage at each 10 % of the remaining playback time */
++    3373, 3664, 3703, 3740, 3774, 3802, 3837, 3882, 3955, 4037, 4110
+ #elif defined(IPOD_VIDEO)
+     /* iPod Video 30GB Li-Ion 400mAh */
+     3600, 3720, 3750, 3780, 3810, 3840, 3880, 3950, 4020, 4100, 4180
+@@ -84,6 +88,10 @@ unsigned short percent_to_volt_charge[11] =
+ #if   defined(IPOD_NANO)
+     /* measured values */
+     3230, 3620, 3700, 3730, 3750, 3780, 3830, 3890, 3950, 4030, 4160
++#elif defined(IPOD_VIDEO) && defined(CUSTOM_BATTERY_CALIBRATION)
++    /* custom build: same as the discharge table (as stock does); the
++       level is capped at 99 % while charging anyway */
++    3373, 3664, 3703, 3740, 3774, 3802, 3837, 3882, 3955, 4037, 4110
+ #elif defined(IPOD_VIDEO)
+     /* iPOD Video 30GB Li-Ion 400mAh */
+     3600, 3720, 3750, 3780, 3810, 3840, 3880, 3950, 4020, 4100, 4180
+-- 
+2.56.1
+

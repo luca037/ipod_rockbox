@@ -1,7 +1,7 @@
 From 2bbe1354eddf63c0ed510113f51794af2a1129f5 Mon Sep 17 00:00:00 2001
 From: Nicholas Sielicki <opensource@nslick.com>
 Date: Mon, 12 Oct 2026 18:04:22 -0500
-Subject: [PATCH 3/6] qsort: check alignment with uintptr_t
+Subject: [PATCH 3/7] qsort: check alignment with uintptr_t
 
 Subtracting a null pointer to obtain an address is undefined behavior
 and triggers Clang's null-pointer-subtraction warning. Convert the
