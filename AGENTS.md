@@ -202,8 +202,10 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
 - Analysis: `tools/battery_log.py LOG [--plot out.png] [--window FROM_H TO_H] [--runs 1,2]`: per run, duration,
   start/end voltage and level, end reason, voltage slope in mV/h (default over level 80%→20%), warnings for
   charger/USB samples and gaps. Plot = voltage and level vs. hours (two panels, no dual axis). Tested on synthetic data only.
-- **Baseline run started 2026-12-08** (full discharge, no headphones, see `measurements/README.md`). Don't connect
-  USB during the run: it charges the battery and spoils the result.
+- **Baseline run DONE (2026-12-08 → 12-10): 49.1 h** from 89 % (4095 mV) to low-battery power-off (3356 mV), stock v4.0,
+  no headphones; est. ~55 h from full. Log + plot in `measurements/2026-12-08_baseline_v4.0.*`, notes in
+  `measurements/README.md` (level table and "time left" are miscalibrated for this battery: candidate fix).
+  Next runs: start from a **full** charge for comparability. Don't connect USB during a run (it charges).
 - **Power code map (v4.0):**
   - CPU: `firmware/target/arm/pp/system-target.h` (24 MHz default, **30 MHz normal, 80 MHz boost**), reference-counted
     `trigger_cpu_boost()/cancel_cpu_boost()`. Boost points: `apps/pcmbuf.c` (decoded-audio buffer below watermark, 2 s
