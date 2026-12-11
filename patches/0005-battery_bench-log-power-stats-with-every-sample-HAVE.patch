@@ -1,7 +1,7 @@
 From 3790a635f09e86aa2dcc6aa1bf062eb5f14edf46 Mon Sep 17 00:00:00 2001
 From: luca <lucapiai98@proton.me>
 Date: Tue, 8 Dec 2026 18:09:02 +0100
-Subject: [PATCH 5/7] battery_bench: log power stats with every sample
+Subject: [PATCH 5/8] battery_bench: log power stats with every sample
  (HAVE_POWERSTATS)
 
 Plugin API 274: powerstats_get(), powerstats_state_name() and

@@ -1,7 +1,7 @@
 From 4daca65f91c6d308263a67efebd837fc7596dfc8 Mon Sep 17 00:00:00 2001
 From: Marc Andersen <m@mda.nu>
 Date: Tue, 1 Sep 2026 13:42:09 +0200
-Subject: [PATCH 2/7] lua: only define strerror/strcoll on native targets
+Subject: [PATCH 2/8] lua: only define strerror/strcoll on native targets
 
 apps/plugins/lua/rockaux.c defines strerror() and strcoll() so the Lua
 plugin has something to link against on native targets, which have no

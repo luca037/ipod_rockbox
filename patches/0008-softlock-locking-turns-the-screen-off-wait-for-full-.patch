@@ -1,0 +1,71 @@
+From 1deff32ec1ca106a92d7422e429d06e891226e1f Mon Sep 17 00:00:00 2001
+From: luca <lucapiai98@proton.me>
+Date: Fri, 11 Dec 2026 10:05:15 +0100
+Subject: [PATCH 8/8] softlock: locking turns the screen off; wait for full
+ release
+
+- After a lock/unlock, wait until every button is up (max 3 s), then the
+  existing button_clear_queue() drops the combo's repeat/release events.
+  Replaces the wait_for_release flag from the key lock commit: that one
+  ended at the first release (uneven finger lift let the second release
+  through as a "Keylock is on" notification, relighting the screen) and,
+  when the release fell inside the splash, ate the next real keypress.
+- Locking calls backlight_off() after the 0.5 s "Keylock is on" splash,
+  instead of waiting for the backlight timeout (15 s default).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ apps/action.c | 23 +++++++++++++++++++----
+ 1 file changed, 19 insertions(+), 4 deletions(-)
+
+diff --git a/apps/action.c b/apps/action.c
+index cd4a09eb4..f3e294cc9 100644
+--- a/apps/action.c
++++ b/apps/action.c
+@@ -846,6 +846,7 @@ static inline void do_softlock(action_last_t *last, action_cur_t *cur)
+     bool filtered = true;
+     bool notify_user = false;
+     bool sl_activate = true; /* standard softlock behavior */
++    bool toggled = false;    /* custom build: lock state changed now */
+ 
+     if ((!last->keys_locked) && has_flag(last->softlock_mask, SEL_ACTION_AUTOLOCK))
+     {
+@@ -867,10 +868,7 @@ static inline void do_softlock(action_last_t *last, action_cur_t *cur)
+         last->unlock_combo = cur->button;
+         do_key_lock(!last->keys_locked);
+         notify_user = true;
+-        /* custom build: the combo may be a held (repeating) one; without
+-           this every repeat event would toggle the lock again */
+-        if (!has_flag(cur->button, BUTTON_REL))
+-            last->wait_for_release = true;
++        toggled = true;
+     }
+ #if (BUTTON_REMOTE != 0)/* Allow remote actions through */
+     else if (has_flag(cur->button, BUTTON_REMOTE))
+@@ -934,6 +932,23 @@ static inline void do_softlock(action_last_t *last, action_cur_t *cur)
+             }
+         }
+ 
++        if (toggled)
++        {
++            /* custom build: the combo is held (repeating), so wait until
++               every button is up (max 3 s); the button_clear_queue() below
++               then drops its repeat/release events, so they can neither
++               toggle the lock again nor relight the screen */
++            long end = current_tick + 3*HZ;
++            while (button_status() != BUTTON_NONE
++                   && TIME_BEFORE(current_tick, end))
++                sleep(HZ/50);
++#ifdef HAVE_BACKLIGHT
++            /* custom build: locking switches the screen off right away */
++            if (last->keys_locked)
++                backlight_off();
++#endif
++        }
++
+         action       = ACTION_REDRAW;
+         last->button = BUTTON_NONE;
+         button_clear_queue();
+-- 
+2.56.1
+

@@ -1,7 +1,7 @@
 From b66f456e85ef21822dce9c0c1f724e7471c99f7e Mon Sep 17 00:00:00 2001
 From: luca <lucapiai98@proton.me>
 Date: Fri, 11 Dec 2026 09:47:14 +0100
-Subject: [PATCH 7/7] ipodvideo: battery % and time-left calibrated for the
+Subject: [PATCH 7/8] ipodvideo: battery % and time-left calibrated for the
  3000 mAh battery
 
 Rockbox's level is a pure voltage lookup; the stock ipodvideo tables were

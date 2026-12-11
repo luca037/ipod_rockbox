@@ -198,7 +198,12 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
    sets `wait_for_release` after a toggle (one hold = one toggle). Builds clean (target + sim), +1.4 KB.
    Lock works where screens pass `ALLOW_SOFTLOCK`: WPS, main menu, file tree, FM screen.
    Side effects: in menus Left/Right act on press (may step back/forward once before locking); zxbox/rockboy
-   lose their exit-on-hold. **Not yet tested on the device.** Lock options appear in the settings
+   lose their exit-on-hold. **Tested on the device 2026-12-11: lock/unlock works.**
+   Patch 0008 (owner: screen stayed on after locking; it only went off at the backlight timeout, default 15 s,
+   owner's config has no backlight entries): locking now calls `backlight_off()` after the 0.5 s splash, and after a
+   toggle `do_softlock` waits until all buttons are up (max 3 s) before `button_clear_queue()`, replacing the
+   `wait_for_release` approach (it ended at the first finger lift and could eat the next keypress). While locked,
+   any press lights the screen and shows "Keylock is on" (stock behavior). Not yet on the device. Lock options appear in the settings
    ("selective softlock" / autolock): to explore on the device.
 3. Remove unused features/plugins (games), UI changes.
 
