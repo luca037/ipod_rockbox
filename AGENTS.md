@@ -155,6 +155,7 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   `.rockbox/`. Baseline `.rockbox/` backed up to `backups/rockbox-2bbe1354ed-261207/`. Old log renamed on the iPod to
   `/battery_bench_baseline_2026-12-08.txt`. **On-device checks still to do**: key lock, Power stats screen
   (iFlash power-off?), % after full charge (expect 100 % now), then the instrumented battery run from full.
+- 2026-12-11: **installed `1deff32ec1-261211`** (patches 0001–0008, adds screen-off on lock). This is the build on the iPod now.
 
 ## Backlog
 
