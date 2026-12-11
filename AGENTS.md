@@ -203,7 +203,7 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   start/end voltage and level, end reason, voltage slope in mV/h (default over level 80%→20%), warnings for
   charger/USB samples and gaps. Plot = voltage and level vs. hours (two panels, no dual axis). Tested on synthetic data only.
 - **Baseline run DONE (2026-12-08 → 12-10): 49.1 h** from 89 % (4095 mV) to low-battery power-off (3356 mV), stock v4.0,
-  no headphones; est. ~55 h from full. Log + plot in `measurements/2026-12-08_baseline_v4.0.*`, notes in
+  no headphones; if the start wasn't full, up to ~55 h. A custom % table derived from this run is in measurements/README.md. Log + plot in `measurements/2026-12-08_baseline_v4.0.*`, notes in
   `measurements/README.md` (level table and "time left" are miscalibrated for this battery: candidate fix).
   Next runs: start from a **full** charge for comparability. Don't connect USB during a run (it charges).
 - **Power code map (v4.0):**
