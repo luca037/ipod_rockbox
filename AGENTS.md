@@ -178,6 +178,11 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   Installed 2026-12-14: test_codec.rock copied, and `tcodec,viewers/test_codec,-` appended to the iPod's
   `/.rockbox/viewers.config` (dummy extension: "Open with" lists all viewers; a real one like wav would hijack those
   files). Installing a new rockbox.zip overwrites viewers.config and drops that line.
+  **Gotchas:** single-file "Speed test" writes **no log** (only "Speed test folder" does, to
+  `/test_codec_log_NN.txt` in the iPod root, HOME_DIR "/"); the "MHz needed for realtime" figure is current
+  freq ÷ realtime factor, so ~equal values at 30 and 80 MHz mean equal cycles, not "boost failed": check
+  "% realtime". Exit a result screen with Select+Play (PLA_EXIT; Menu+Select also works but is the reset combo).
+  Test folder `/codec_test/song.m4a` (218 s AAC-LC 128k, copy of a library track) made for folder tests.
 
 ## Backlog
 
