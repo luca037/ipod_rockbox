@@ -1,0 +1,61 @@
+From 7954a12aa4579ea73327ed2e8b4cc82260374541 Mon Sep 17 00:00:00 2001
+From: luca <lucapiai98@proton.me>
+Date: Mon, 14 Dec 2026 16:27:58 +0100
+Subject: [PATCH] EXPERIMENT: race to idle, normal CPU speed = 80 MHz
+ (ipodvideo)
+
+CUSTOM_RACE_TO_IDLE (config/ipodvideo.h): set_cpu_frequency() maps
+CPUFREQ_NORMAL to CPUFREQ_MAX and skips reprogramming when the
+frequency doesn't change, so boost/unboost are no-ops. The CPU then
+decodes AAC in ~0.37 s per second of audio and sleeps the rest.
+Powerstats: 'CPU boosted' = time at 80 MHz (~100 %), 'Boosts' ~0.
+
+For a battery run against the 30 MHz runs; not meant for custom.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ firmware/export/config/ipodvideo.h     | 8 ++++++++
+ firmware/target/arm/pp/system-pp502x.c | 8 ++++++++
+ 2 files changed, 16 insertions(+)
+
+diff --git a/firmware/export/config/ipodvideo.h b/firmware/export/config/ipodvideo.h
+index cd06fcb0b..37670d05a 100644
+--- a/firmware/export/config/ipodvideo.h
++++ b/firmware/export/config/ipodvideo.h
+@@ -232,6 +232,14 @@
+ #define IPOD_NO_HOLD_SWITCH
+ #endif
+ 
++/* EXPERIMENT (branch exp/race-to-idle): run the "normal" CPU speed at the
++   boost speed (80 MHz), so the CPU decodes fast and sleeps longer. AAC needs
++   the same cycles at 30 and 80 MHz (test_codec, 2026-12-14); the battery run
++   tells whether sleeping at 80 MHz costs more or less than working at 30. */
++#ifndef BOOTLOADER
++#define CUSTOM_RACE_TO_IDLE
++#endif
++
+ /* Define this if you can read an absolute wheel position */
+ #define HAVE_WHEEL_POSITION
+ 
+diff --git a/firmware/target/arm/pp/system-pp502x.c b/firmware/target/arm/pp/system-pp502x.c
+index 7acc4fe05..293bfb2ce 100644
+--- a/firmware/target/arm/pp/system-pp502x.c
++++ b/firmware/target/arm/pp/system-pp502x.c
+@@ -362,6 +362,14 @@ void set_cpu_frequency(long frequency)
+ static void pp_set_cpu_frequency(long frequency)
+ #endif
+ {
++#ifdef CUSTOM_RACE_TO_IDLE
++    /* experiment: "normal" runs at the boost speed */
++    if (frequency == CPUFREQ_NORMAL)
++        frequency = CPUFREQ_MAX;
++    /* already there (e.g. unboosting): don't reprogram and relock the PLL */
++    if (frequency == cpu_frequency)
++        return;
++#endif
+ #ifdef HAVE_POWERSTATS
+     if (frequency == CPUFREQ_MAX && cpu_frequency != CPUFREQ_MAX)
+         POWERSTATS_ADD(PC_BOOSTS, 1);
+-- 
+2.56.1
+

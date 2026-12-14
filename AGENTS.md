@@ -188,6 +188,12 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   penalty). So at 30 MHz decoding alone fills ~99 % of the CPU. Choice between race-to-idle (normal = 80 MHz) and a
   fixed 36–40 MHz now only depends on idle/sleep power (PLL, clock tree), which only a battery run can measure.
   Plan: test the extreme first (race to idle).
+- 2026-12-14: **race-to-idle experiment INSTALLED, `7954a12aa4-261214`**, branch **`exp/race-to-idle`** (custom + one
+  commit, patch in `patches/experiments/`). `CUSTOM_RACE_TO_IDLE`: `set_cpu_frequency()` maps NORMAL → MAX and returns
+  early when the speed doesn't change (no PLL relock on boost/unboost). Expected in powerstats: boosted ≈ 100 %,
+  boosts ≈ 0, asleep ≈ 60 %. Test: full wall charge, same playback setup, ~12 h, compare time 4090 → ~3950 mV with
+  the two 30 MHz runs (they agree ±1 %). Afterwards reinstall a `custom` build (rebuild `build/` from `custom`!
+  `build/` currently holds the experiment). test_codec line re-added to viewers.config.
 
 ## Backlog
 
