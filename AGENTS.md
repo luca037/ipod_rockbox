@@ -183,6 +183,11 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   freq ÷ realtime factor, so ~equal values at 30 and 80 MHz mean equal cycles, not "boost failed": check
   "% realtime". Exit a result screen with Select+Play (PLA_EXIT; Menu+Select also works but is the reset combo).
   Test folder `/codec_test/song.m4a` (218 s AAC-LC 128k, copy of a library track) made for folder tests.
+- 2026-12-14: **test_codec results** (`measurements/test_codec_2026-12-14/`): AAC-LC 128k needs **~28.6 M cycles per
+  second of audio, +1.1 M (4 %) with DSP**, and **exactly the same cycles at 30 and 80 MHz** (no memory-stall
+  penalty). So at 30 MHz decoding alone fills ~99 % of the CPU. Choice between race-to-idle (normal = 80 MHz) and a
+  fixed 36–40 MHz now only depends on idle/sleep power (PLL, clock tree), which only a battery run can measure.
+  Plan: test the extreme first (race to idle).
 
 ## Backlog
 
