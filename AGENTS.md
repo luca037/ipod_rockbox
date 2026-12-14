@@ -156,6 +156,12 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   `/battery_bench_baseline_2026-12-08.txt`. **On-device checks still to do**: key lock, Power stats screen
   (iFlash power-off?), % after full charge (expect 100 % now), then the instrumented battery run from full.
 - 2026-12-11: **installed `1deff32ec1-261211`** (patches 0001–0008, adds screen-off on lock). This is the build on the iPod now.
+- 2026-12-14: **custom-build battery run done: 51.2 h** from a full wall charge (4160 mV), same drain as baseline over
+  equal voltage ranges (±1 %). **First real power stats:** screen and storage are already negligible (backlight 0.1 %,
+  storage powered 0.26 %, 1 power-on/h: iFlash power-off confirmed); **the CPU almost never sleeps** (asleep 2.4 %,
+  boosted 4.2 %, rest awake at 30 MHz) because the library is AAC-LC 128k, which nearly saturates the 30 MHz CPU.
+  The remaining battery lever is CPU/decode work. Details in `measurements/README.md`. Key lock + screen-off confirmed
+  working on the device. The 24 MHz no-PLL idea is moot for AAC (it can't keep up even at 30 MHz).
 
 ## Backlog
 

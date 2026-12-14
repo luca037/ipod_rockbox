@@ -5,6 +5,7 @@ One line per run: date, file, build, conditions, result.
 | Date | File | Build | Conditions | Runtime |
 |---|---|---|---|---|
 | 2026-12-08 | `2026-12-08_baseline_v4.0.txt` (+ `.png`) | baseline v4.0 `2bbe1354ed-261207` (unmodified) | no headphones, whole library shuffle + repeat all, volume -11 dB, brightness 32, hold switch broken (no lock). Started at 4095 mV, shown as 89 %: probably full (owner: Rockbox never shows 100 %, see notes); not charging | **49.1 h** to low-battery power-off (3356 mV). Slope -9.4 mV/h (80→20 %). If the start wasn't full, up to ~55 h |
+| 2026-12-11 | `2026-12-11_custom_1deff32ec1.txt` (+ `.png`) | custom `1deff32ec1-261211` (powerstats, key lock, battery calibration) | same as baseline; full charge on a wall charger (4160 mV, 100 %); locked with Left+Right (screen off) | **51.2 h**, then stopped abruptly at 3466 mV / 3 % (no end line). Same drain as baseline over equal voltage ranges (±1 %) |
 
 ## Notes on the baseline run (2026-12-08)
 
@@ -21,3 +22,21 @@ One line per run: date, file, build, conditions, result.
   the ends don't: 100 % needs 4180 mV, which this battery never reaches under load (owner never sees 100 %), and
   0 % = 3600 mV comes ~2 h before shutdown. Rockbox's % is a pure voltage lookup (`firmware/powermgmt.c`
   `voltage_to_battery_level`, max 99 % while charging). Owner observes the wrong % and wrong time left in daily use too.
+
+## Notes on the custom run (2026-12-11), first power stats
+
+- **Same discharge as the baseline**: 4090→3500 mV took 46.8 h (baseline) vs 46.7 h (custom); 3900→3700 mV 26.6 vs
+  26.5 h. Runs are reproducible to ~1 %, and the instrumentation + key lock cost nothing measurable. The extra ~2 h
+  came from the fuller charge (wall charger: 4160 mV; 4160→4090 mV took 4.3 h).
+- The log ends at 51.2 h with no "ended" line: the iPod lost power without a clean shutdown (baseline still ran
+  0.9 h past 3500 mV and shut down cleanly at 3356 mV). Cause unknown; one occurrence.
+- Calibration check: started at 100 %, "time left" said 48:40 (actual ≥51 h), 3 % at the end. Good enough.
+  Level stays 100 % for the first 3.4 h because the wall charger fills above the table's 4110 mV.
+- **Where the time goes** (51.2 h): backlight on 0.12 %, storage powered 0.26 % (~9 s/h, **1 power-on per hour**,
+  ~60 MB read per refill: the iFlash power-off works), CPU boosted (80 MHz) 4.2 % (~280 boosts/h, ~1.7 s each),
+  **CPU asleep only 2.4 %**. During normal playback the CPU is awake ~57 s of every 60 s at 30 MHz.
+- Library: 1261 m4a (**AAC-LC 128 kbps, 44.1 kHz**, ffprobe sample) + 102 mp3. AAC decoding nearly saturates the
+  30 MHz CPU, so it never idles and boosts briefly every ~13 s when the PCM buffer runs low.
+- Two windows (16.8–19.0 h, 32.5–33.1 h) with the CPU asleep ~37 %, no boosts and almost no data read (0–30 kbps):
+  unexplained (paused? an unusual file?).
+- The "CPU 24MHz" column is always 0: normal speed is 30 MHz; awake at 30 MHz = elapsed − boosted − asleep.
