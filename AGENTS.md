@@ -175,6 +175,9 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   "Boosting" off = 30 MHz, on = 80 MHz; it reports "MHz needed for realtime" and logs to
   `/.rockbox/test_codec_log_NN.txt`. Question it answers: AAC cost, and whether 80 MHz needs more cycles (memory
   stalls) than 30 MHz: if so, prefer a fixed 36–40 MHz normal speed over race-to-idle.
+  Installed 2026-12-14: test_codec.rock copied, and `tcodec,viewers/test_codec,-` appended to the iPod's
+  `/.rockbox/viewers.config` (dummy extension: "Open with" lists all viewers; a real one like wav would hijack those
+  files). Installing a new rockbox.zip overwrites viewers.config and drops that line.
 
 ## Backlog
 
