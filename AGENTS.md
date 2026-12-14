@@ -50,8 +50,9 @@ ipod_rockbox/            outer git repo (branch main)
 ```
 
 Workflow for source changes: commit in `rockbox/` on `custom`, then export the patches to `patches/`
-and commit them in the outer repo. Later the owner may make a GitHub repo, and `rockbox/` could
-become a submodule pointing to a fork.
+and commit them in the outer repo, then `git push` (remote `origin` = private GitHub repo
+`luca037/ipod_rockbox`, created 2026-12-14). `rockbox/` itself is not on GitHub: the patches are the
+source of truth. Option for later: fork Rockbox and make `rockbox/` a submodule.
 
 ## Build (Arch Linux host)
 
