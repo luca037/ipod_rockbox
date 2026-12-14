@@ -162,6 +162,19 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   boosted 4.2 %, rest awake at 30 MHz) because the library is AAC-LC 128k, which nearly saturates the 30 MHz CPU.
   The remaining battery lever is CPU/decode work. Details in `measurements/README.md`. Key lock + screen-off confirmed
   working on the device. The 24 MHz no-PLL idea is moot for AAC (it can't keep up even at 30 MHz).
+- 2026-12-14: **CPU clock/voltage facts** (`firmware/target/arm/pp/system-pp502x.c`, CONFIG_CPU PP5022): 30 MHz = PLL
+  120 MHz ÷ 4 (`PLL_CONTROL 0x8a220501`), 80 MHz = PLL 160 ÷ 2 (`0x8a121403`); PLL must be ≥ 96 MHz; post-divider
+  1/2/4/8 (bits 20–21), so 36/40/48 MHz are possible. `DEV_TIMING1` 0x303 (≤30 MHz) vs 0x808 (80 MHz): memory
+  wait states. **Core voltage fixed at 1.2 V** (PCF50605 DCDC1, `firmware/drivers/pcf50605.c`), no DVFS, so energy
+  per cycle is ~speed-independent: frequency experiments are expected to change little; levers are fewer cycles
+  or (risky) undervolting. Boost: `apps/pcmbuf.c` triggers when decoded PCM < watermark (2 s), the codec thread
+  cancels when PCM is full.
+  **Next: decode benchmark** with test_codec (built in `build-test/`, a copy of the target build with
+  `EXTRA_DEFINES=-DHAVE_TEST_PLUGINS` in its Makefile; firmware/API identical to the installed build). Copy
+  `build-test/apps/plugins/test_codec.rock` to `/.rockbox/rocks/viewers/`; open an AAC file → Open with → test_codec;
+  "Boosting" off = 30 MHz, on = 80 MHz; it reports "MHz needed for realtime" and logs to
+  `/.rockbox/test_codec_log_NN.txt`. Question it answers: AAC cost, and whether 80 MHz needs more cycles (memory
+  stalls) than 30 MHz: if so, prefer a fixed 36–40 MHz normal speed over race-to-idle.
 
 ## Backlog
 
