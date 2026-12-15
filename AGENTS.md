@@ -54,9 +54,11 @@ and commit them in the outer repo, then `git push` (remote `origin` = private Gi
 `luca037/ipod_rockbox`, created 2026-12-14). `rockbox/` itself is not on GitHub: the patches are the
 source of truth. Option for later: fork Rockbox and make `rockbox/` a submodule.
 
-## Build (Arch Linux host)
+## Build (Fedora host; Arch until 2026-12-14)
 
-Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
+Host since 2026-12-15: **Fedora 45**, GCC 16.2, binutils 2.47, 12 cores. (Before: Arch, GCC 16.)
+Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool sdl2-compat-devel python3-matplotlib`
+(gcc-c++, flex, bison, patch, etc. were already there).
 
 - Toolchain (**already built**, in `toolchain/bin`): `arm-elf-eabi-gcc 4.9.4` + binutils 2.26.1.
   Built without workarounds using:
@@ -66,6 +68,10 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   then `make -j12 && make zip` → `build/rockbox.zip` (~9 MB, contains `.rockbox/`). A full build takes ~45 s.
 - Simulator (`build-sim/`, already configured): `--type=s`, then `make -j12 && make install`, run `./rockboxui`
   (SDL window; its virtual disk is `build-sim/simdisk/`).
+- **Simulator on Fedora needs `-fPIC`**: after configure, run `sed -i 's/^export GCCOPTS=/&-fPIC /' Makefile` in `build-sim/`.
+  Otherwise plugins with bitmaps fail to link ("read-only segment has dynamic relocations"): Rockbox compiles the
+  bitmaps without -fPIC, and Fedora's ld makes text relocations an error. Simulator only, no source change.
+- `build-test/`: configured like `build/`, plus `-DHAVE_TEST_PLUGINS` appended to `EXTRA_DEFINES` in its Makefile.
 - The simulator build of plain v4.0 **fails on this host** (`memchr` `_Generic` macro clash in
   `codeclib.c`). Fixed by cherry-picking upstream commits f886bfc57, a3e93c496, 0a310d469 (GCC 16 fixes,
   May–Oct 2026) onto `custom`. They're host-only portability fixes: the target binary size didn't change.
@@ -193,8 +199,12 @@ Host: Arch, GCC 16, glibc with C23 `memchr`/`strstr` macros, 12 cores.
   commit, patch in `patches/experiments/`). `CUSTOM_RACE_TO_IDLE`: `set_cpu_frequency()` maps NORMAL → MAX and returns
   early when the speed doesn't change (no PLL relock on boost/unboost). Expected in powerstats: boosted ≈ 100 %,
   boosts ≈ 0, asleep ≈ 60 %. Test: full wall charge, same playback setup, ~12 h, compare time 4090 → ~3950 mV with
-  the two 30 MHz runs (they agree ±1 %). Afterwards reinstall a `custom` build (rebuild `build/` from `custom`!
-  `build/` currently holds the experiment). test_codec line re-added to viewers.config.
+  the two 30 MHz runs (they agree ±1 %). Afterwards reinstall a `custom` build (`build/`: see 2026-12-15). test_codec line re-added to viewers.config.
+- 2026-12-15: **project moved to Fedora**, toolchain and `build/`, `build-sim/`, `build-test/` rebuilt. Toolchain check:
+  baseline 2bbe1354e rebuilt here differs from the Arch-built backup in only 6 bytes of rockbox.ipod (build date +
+  checksum). `rockbox/` is now checked out on `custom`, and **`build/` holds `custom` again (`1deff32ec1-261215`)**, not
+  the experiment. Not installed: the iPod still runs race-to-idle `7954a12aa4-261214`, whose battery test is running
+  (started by 2026-12-15).
 
 ## Backlog
 
