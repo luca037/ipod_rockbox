@@ -6,6 +6,7 @@ One line per run: date, file, build, conditions, result.
 |---|---|---|---|---|
 | 2026-12-08 | `2026-12-08_baseline_v4.0.txt` (+ `.png`) | baseline v4.0 `2bbe1354ed-261207` (unmodified) | no headphones, whole library shuffle + repeat all, volume -11 dB, brightness 32, hold switch broken (no lock). Started at 4095 mV, shown as 89 %: probably full (owner: Rockbox never shows 100 %, see notes); not charging | **49.1 h** to low-battery power-off (3356 mV). Slope -9.4 mV/h (80→20 %). If the start wasn't full, up to ~55 h |
 | 2026-12-11 | `2026-12-11_custom_1deff32ec1.txt` (+ `.png`) | custom `1deff32ec1-261211` (powerstats, key lock, battery calibration) | same as baseline; full charge on a wall charger (4160 mV, 100 %); locked with Left+Right (screen off) | **51.2 h**, then stopped abruptly at 3466 mV / 3 % (no end line). Same drain as baseline over equal voltage ranges (±1 %) |
+| 2026-12-15 | `2026-12-15_race-to-idle_7954a12aa4.txt` (+ `.png`) | EXPERIMENT race to idle `7954a12aa4-261214` (custom + CPU always 80 MHz) | same as the custom run (wall charge, 4152 mV). Stopped on purpose by plugging in USB | 22.7 h down to 3784 mV / 43 %. **Lasts 25 % less than 30 MHz** over equal voltage ranges |
 
 ## Notes on the baseline run (2026-12-08)
 
@@ -40,3 +41,22 @@ One line per run: date, file, build, conditions, result.
 - Two windows (16.8–19.0 h, 32.5–33.1 h) with the CPU asleep ~37 %, no boosts and almost no data read (0–30 kbps):
   unexplained (paused? an unusual file?).
 - The "CPU 24MHz" column is always 0: normal speed is 30 MHz; awake at 30 MHz = elapsed − boosted − asleep.
+
+## Notes on the race-to-idle run (2026-12-15): rejected
+
+- Hours between equal voltages (31-min running median), baseline / custom / race to idle:
+
+  | mV | baseline | custom | race | race ÷ custom |
+  |---|---|---|---|---|
+  | 4090→3950 | 8.67 | 8.72 | 6.63 | 0.76 |
+  | 4090→3850 | 16.65 | 16.07 | 12.22 | 0.76 |
+  | 4090→3790 | 25.37 | 25.07 | 18.64 | 0.74 |
+
+  So ~33 % more drain, far outside the spread between the 30 MHz runs (≤ 4 % on these ranges). Extrapolated full run: ~38 h instead of 51 h.
+- The experiment did what it should: boosted 100 %, 0 boosts, asleep 60.6 % (predicted ~60 %), same decode work.
+  Backlight 0.13 %, storage powered 0.45 % (custom: 0.26 %; 2.5 power-ons/h instead of 1, reason unknown): too small
+  to explain the difference.
+- **Conclusion: sleeping at 80 MHz isn't cheap.** The clock costs power even while the core sleeps.
+- Rough model (assumption: power = fixed + a × average clock + work; only two points, so not a proof): average clock
+  custom ≈ 32 MHz vs 80 MHz, so each extra MHz costs ~0.7 % of the custom build's power. It predicts a fixed 36 MHz
+  would be ~3 % worse and 40 MHz ~5 % worse than today's 30 MHz + short boosts.

@@ -205,6 +205,14 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   checksum). `rockbox/` is now checked out on `custom`, and **`build/` holds `custom` again (`1deff32ec1-261215`)**, not
   the experiment. Not installed: the iPod still runs race-to-idle `7954a12aa4-261214`, whose battery test is running
   (started by 2026-12-15).
+- 2026-12-16: **race-to-idle REJECTED: ~25 % less battery life** (33 % more drain) than 30 MHz + boost over equal
+  voltages, with the CPU asleep 60.6 %. Log/plot `measurements/2026-12-15_race-to-idle_7954a12aa4.*`, details in
+  `measurements/README.md`. The clock costs power even while the core sleeps, so the rule is **lowest average clock
+  that keeps up**. Rough model: +1 MHz average ≈ +0.7 % power, so fixed 36–40 MHz is predicted slightly *worse* than
+  stock (not tested, low priority). Next: look for fixed draws (peripheral clocks, LCD/BCM, audio chip, second core)
+  and fewer decode cycles.
+- 2026-12-16: **iPod is back on `custom`, `1deff32ec1-261215`** (Fedora build, files verified against the zip, config
+  unchanged, test_codec line re-added). Log on the iPod renamed to `battery_bench_race-to-idle_2026-12-15.txt`.
 
 ## Backlog
 
