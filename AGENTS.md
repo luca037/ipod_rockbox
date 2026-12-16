@@ -213,6 +213,11 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   and fewer decode cycles.
 - 2026-12-16: **iPod is back on `custom`, `1deff32ec1-261215`** (Fedora build, files verified against the zip, config
   unchanged, test_codec line re-added). Log on the iPod renamed to `battery_bench_race-to-idle_2026-12-15.txt`.
+- 2026-12-16: **code study of always-on parts: `docs/power-study-2026-12-16.md`.** Rockbox already switches off nearly
+  everything. Two leftovers are *settings*, both ON by default and on this iPod: **Accessory Power Supply (~1.5 mA) and
+  Line Out (~0.5 mA)** (upstream's measurements). Next test: both off, full battery run on `custom`. Later idea: AAC
+  decoding is single-core while MP3 uses both cores; splitting `ifilter_bank()` per channel could allow 24 MHz without PLL.
+  Note: 59 mA is inferred from the battery label; upstream measured 24 mA, so the real capacity may be well below 2900 mAh.
 
 ## Backlog
 
