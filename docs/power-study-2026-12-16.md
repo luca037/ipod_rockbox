@@ -30,6 +30,8 @@ its label. Only a current meter can tell.
 
 ## AAC on two cores (idea, needs a feasibility check)
 
+**Checked 2026-12-18: see `aac-two-cores-2026-12-18.md`.** The per-channel split below is not enough; a pipeline is.
+
 - MP3 already uses the second core: `MPA_SYNTH_ON_COP` in `lib/rbcodec/codecs/mpa.c` (commit 4e36a2b99, ~90 % speedup on
   a Sansa). **AAC (libfaad) runs on one core only.** Nothing in `aac.c`/`libfaad` uses the COP.
 - Natural split: at the end of `reconstruct_channel_pair()` (`libfaad/specrec.c`) `ifilter_bank()` runs once per stereo channel,

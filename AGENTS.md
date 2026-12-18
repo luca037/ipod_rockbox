@@ -218,6 +218,12 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   Line Out (~0.5 mA)** (upstream's measurements). Next test: both off, full battery run on `custom`. Later idea: AAC
   decoding is single-core while MP3 uses both cores; splitting `ifilter_bank()` per channel could allow 24 MHz without PLL.
   Note: 59 mA is inferred from the battery label; upstream measured 24 mA, so the real capacity may be well below 2900 mAh.
+- 2026-12-17: battery run started on `1deff32ec1-261215` with Accessory Power Supply + Line Out set to Off by the owner
+  (verify in config.cfg when the iPod is connected). Expected end ~2026-12-19.
+- 2026-12-18: **two-core AAC feasibility: `docs/aac-two-cores-2026-12-18.md`.** `tools/arm7sim/` (own ARM7 emulator, runs the real
+  codec .elf on the PC, matches ffmpeg's output and the iPod's 28.6 M cycles/s) shows the filter bank is **51 %** of decoding.
+  One channel per core leaves 24.4 M on the main core (too much for 24 MHz); running the whole filter bank on the COP one
+  frame behind leaves ~17 M. IRAM can be made to fit. Expected gain only ~6 % (rough). Not implemented yet.
 
 ## Backlog
 
