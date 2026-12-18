@@ -5,9 +5,13 @@
  *
  * Cycles: ARM7TDMI data sheet timings with 1-cycle memory, plus a cache model for DRAM
  * (8 KB unified, 16-byte lines, write-back); every line fill or write-back costs -m cycles.
- * IRAM (0x40000000) always costs 1 cycle.
+ * IRAM (0x40000000) always costs 1 cycle. Contention between the cores is not modelled.
  *
- * Usage: arm7sim [-m miss] [-w ways] [-o pcm.raw] [-i func,func,...] stub.elf codec.elf file.m4a
+ * Two cores: the stub can start one thread on the second core (swi 4-8). The cores are interleaved by
+ * their cycle counts; every semaphore call costs -s cycles. The real caches are not coherent, so
+ * any cached DRAM line written by one core and then touched by the other is reported as UNSAFE.
+ *
+ * Usage: arm7sim [-m miss] [-w ways] [-s semcost] [-o pcm.raw] [-i func,func,...] stub.elf codec.elf file.m4a
  */
 #include <elf.h>
 #include <stdint.h>
@@ -25,13 +29,30 @@ typedef uint32_t u32; typedef uint64_t u64; typedef int32_t s32; typedef int64_t
 #define HALT_ADDR 0x003ffff0u
 
 static uint8_t dram[DRAM_SIZE], iram[IRAM_SIZE];
-static u32 r[16], pc;
-static int N, Z, C, V;
-static u64 cyc, ninsn, misses, wbacks;
+typedef struct {
+    u32 r_[16], pc_; int N_, Z_, C_, V_; u64 cyc_, idle;
+    u32 tag_[512], lru_[512], lruclk_; uint8_t dirty_[512];
+    int on; u32 waiting; u32 minsp;
+} core_t;
+static core_t cores[2], *K = cores;
+#define r (K->r_)
+#define pc (K->pc_)
+#define N (K->N_)
+#define Z (K->Z_)
+#define C (K->C_)
+#define V (K->V_)
+#define cyc (K->cyc_)
+#define tag (K->tag_)
+#define lru (K->lru_)
+#define lruclk (K->lruclk_)
+#define dirty (K->dirty_)
+static u64 ninsn, misses, wbacks;
+static int semcost = 500, dual; static u64 nunsafe;
+static uint8_t *owner; /* per DRAM line: core that wrote it + 1 since the thread started */
 static int misscost = 0, ways = 4;
 
 /* ---- symbols / profile ---- */
-typedef struct { u32 addr; const char *name; u64 self, incl, calls, start; u32 ret, sp; int active, track; } sym_t;
+typedef struct { u32 addr; const char *name; u64 self, incl, calls, start[2]; u32 ret[2], sp[2]; int active[2], track; } sym_t;
 static sym_t *syms; static int nsyms;
 static uint16_t *symmap_d, *symmap_i; /* word address -> symbol index + 1 */
 static uint8_t *isentry_d, *isentry_i;
@@ -51,10 +72,15 @@ static inline uint8_t *ptr(u32 a)
 }
 
 /* ---- cache ---- */
-static u32 tag[512]; static uint8_t dirty[512]; static u32 lru[512], lruclk;
 static inline void cache(u32 a, int wr)
 {
     if (a >= DRAM_SIZE) { if (a < IRAM_BASE) cyc += misscost / 2; return; }
+    if (dual) {
+        int me = K - cores + 1; uint8_t *o = &owner[a >> 4];
+        if (*o && *o != me && nunsafe++ < 10)
+            fprintf(stderr, "UNSAFE: core %d %s cached line %08x written by the other core, pc %08x\n", me - 1, wr ? "writes" : "reads", a, pc);
+        if (wr) *o = me;
+    }
     u32 line = a >> 4, sets = 512 / ways, base = (line % sets) * ways, victim = base;
     for (u32 i = base; i < base + ways; i++) {
         if (tag[i] == line + 1) { lru[i] = ++lruclk; dirty[i] |= wr; return; }
@@ -113,9 +139,40 @@ static inline int mulcyc(u32 rs, int sgn)
 static FILE *pcmout; static u64 pcm_samples;
 static u64 mark[16];
 
+static struct { u32 addr; int count, max; u64 when; } sems[16]; static int nsems;
+static int sem(u32 a) { for (int i = 0; i < nsems; i++) if (sems[i].addr == a) return i; die("unknown semaphore", a); return 0; }
+#define THREAD_EXIT 0x003fffe0u
+static u32 thread_dead; /* address used as "semaphore" for thread_wait */
+
+static void sem_release(u32 a)
+{
+    int i = sem(a); core_t *o = &cores[K == cores];
+    if (o->on && o->waiting == a) { /* hand over directly */
+        o->waiting = 0;
+        if (cyc > o->cyc_) { o->idle += cyc - o->cyc_; o->cyc_ = cyc; }
+    } else if (sems[i].count < sems[i].max) { sems[i].count++; sems[i].when = cyc; }
+}
+static void sem_wait(u32 a)
+{
+    int i = sem(a);
+    if (sems[i].count) { sems[i].count--; if (sems[i].when > cyc) { K->idle += sems[i].when - cyc; cyc = sems[i].when; } }
+    else K->waiting = a;
+}
+
 static int swi(u32 n)
 {
     switch (n) {
+    case 4: if (nsems == 16) die("too many semaphores", 0);
+        { int i; for (i = 0; i < nsems; i++) if (sems[i].addr == r[0]) break; if (i == nsems) nsems++;
+          sems[i].addr = r[0]; sems[i].max = r[1]; sems[i].count = r[2]; } return 0;
+    case 5: cyc += semcost; sem_wait(r[0]); return 0;
+    case 6: cyc += semcost; sem_release(r[0]); return 0;
+    case 7: { /* create thread: r0 = function, r1 = stack top */
+        core_t *o = &cores[1]; memset(o, 0, sizeof *o);
+        o->pc_ = r[0]; o->r_[13] = o->minsp = r[1]; o->r_[14] = THREAD_EXIT; o->cyc_ = cyc; o->on = 1; dual = 1;
+        memset(owner, 0, DRAM_SIZE / 16);
+        sems[nsems].addr = thread_dead = 1; sems[nsems].count = 0; sems[nsems++].max = 1; return 0; }
+    case 8: sem_wait(thread_dead); return 0;
     case 0: return 1; /* exit */
     case 1: /* pcm: r0, r1 = channels, r2 = count */
         pcm_samples += r[2];
@@ -124,7 +181,7 @@ static int swi(u32 n)
         }
         return 0;
     case 2: fprintf(stderr, "stub: %s (%d)\n", (char *)ptr(r[0]), (s32)r[1]); return 0;
-    case 3: mark[r[0] & 15] = cyc; return 0;
+    case 3: mark[r[0] & 15] = cyc; if (r[0] == 1 && cores[1].on) { mark[2] = cores[1].idle; mark[3] = cores[1].cyc_; } return 0;
     }
     die("unknown swi", n); return 0;
 }
@@ -133,12 +190,19 @@ static int swi(u32 n)
 static void run(void)
 {
     for (;;) {
+        /* run the core that is behind; a waiting core does not run */
+        core_t *a = &cores[0], *b = &cores[1];
+        if (!b->on || b->waiting) { if (a->waiting) { K = a; die("deadlock, core 0 waits for", a->waiting); } K = a; }
+        else K = a->waiting || b->cyc_ < a->cyc_ ? b : a;
+        int me = K - cores;
+        if (me && pc == THREAD_EXIT) { sem_release(thread_dead); b->on = 0; dual = 0; continue; }
+        if (me && r[13] < K->minsp) K->minsp = r[13];
         int inI = pc >= IRAM_BASE;
         u32 w = (inI ? pc - IRAM_BASE : pc) >> 2;
         u32 sidx = inI ? symmap_i[w] : symmap_d[w];
         if (inI ? isentry_i[w] : isentry_d[w]) {
             sym_t *s = &syms[sidx - 1];
-            if (s->track && !s->active) { s->active = 1; s->start = cyc; s->ret = r[14]; s->sp = r[13]; s->calls++; }
+            if (s->track && !s->active[me]) { s->active[me] = 1; s->start[me] = cyc; s->ret[me] = r[14]; s->sp[me] = r[13]; s->calls++; }
         }
         u64 c0 = cyc;
         cache(pc, 0);
@@ -231,13 +295,13 @@ static void run(void)
                 if (in & (1 << 24)) r[14] = pc + 4;
                 next = pc + 8 + ((s32)(in << 8) >> 6); cyc += 2;
             } else if ((in & 0x0f000000) == 0x0f000000) {
-                cyc--; if (swi(in & 0xffffff)) return;
+                { core_t *self = K; cyc--; pc = next; if (swi(in & 0xffffff)) return; next = self->pc_; }
             } else die("undefined", in);
         }
         if (sidx) syms[sidx - 1].self += cyc - c0;
         if (next != pc + 4) /* leaving a tracked function? */
             for (int i = 0; i < nsyms && syms[i].track; i++)
-                if (syms[i].active && next == syms[i].ret && r[13] == syms[i].sp) { syms[i].active = 0; syms[i].incl += cyc - syms[i].start; }
+                if (syms[i].active[me] && next == syms[i].ret[me] && r[13] == syms[i].sp[me]) { syms[i].active[me] = 0; syms[i].incl += cyc - syms[i].start[me]; }
         pc = next;
         if (pc & 3) die("bad pc", pc);
     }
@@ -274,11 +338,12 @@ int main(int argc, char **argv)
     const char *incl = "", *out = 0; int i, rate = 44100;
     for (i = 1; i < argc && argv[i][0] == '-'; i += 2) switch (argv[i][1]) {
         case 'm': misscost = atoi(argv[i + 1]); break; case 'w': ways = atoi(argv[i + 1]); break;
-        case 'o': out = argv[i + 1]; break; case 'i': incl = argv[i + 1]; break; case 'r': rate = atoi(argv[i + 1]); break;
+        case 's': semcost = atoi(argv[i + 1]); break; case 'o': out = argv[i + 1]; break; case 'i': incl = argv[i + 1]; break; case 'r': rate = atoi(argv[i + 1]); break;
         default: return 2;
     }
     if (argc - i != 3) { fprintf(stderr, "usage: arm7sim [-m miss] [-w ways] [-o pcm.raw] [-i funcs] stub.elf codec.elf file.m4a\n"); return 2; }
     if (out && !(pcmout = fopen(out, "wb"))) { perror(out); return 1; }
+    owner = calloc(DRAM_SIZE / 16, 1); cores[0].on = 1;
     pc = load_elf(argv[i]); load_elf(argv[i + 1]);
     FILE *f = fopen(argv[i + 2], "rb"); if (!f) { perror(argv[i + 2]); return 1; }
     u32 len = fread(dram + FILE_ADDR, 1, 0x3000000, f); fclose(f);
@@ -295,11 +360,16 @@ int main(int argc, char **argv)
         if (e > a && a - b < lim) (inI ? isentry_i : isentry_d)[(a - b) / 4] = 1;
         for (; a < e && a - b < lim; a += 4) (inI ? symmap_i : symmap_d)[(a - b) / 4] = o[k] + 1;
     }
-    memset(r, 0, sizeof r); r[0] = FILE_ADDR; r[1] = len; r[2] = rate; r[13] = STACK_TOP; r[14] = HALT_ADDR;
+    K = cores; memset(r, 0, sizeof r); r[0] = FILE_ADDR; r[1] = len; r[2] = rate; r[13] = STACK_TOP; r[14] = HALT_ADDR;
     run();
     double secs = (double)pcm_samples / rate, dec = (double)(mark[1] - mark[0]);
     printf("audio %.2f s, decode %.2f M cycles/s of audio (%.1f M insns/s, CPI %.2f), line fills %.0f k/s, write-backs %.0f k/s\n",
            secs, dec / secs / 1e6, ninsn / secs / 1e6, (double)cyc / ninsn, misses / secs / 1e3, wbacks / secs / 1e3);
+    if (mark[3]) {
+        u64 idle0 = cores[0].idle, busy1 = mark[3] > mark[0] ? mark[3] - mark[0] - mark[2] : 0;
+        printf("two cores: main core busy %.2f M/s, second core busy %.2f M/s, second core's stack use %d bytes, unsafe accesses %llu\n",
+               (dec - idle0) / secs / 1e6, busy1 / secs / 1e6, (int)(cores[1].r_[13] - cores[1].minsp), (unsigned long long)nunsafe);
+    }
     printf("inclusive:\n");
     for (int k = 0; k < nsyms && syms[k].track; k++) printf("  %-28s %7.3f M/s  %5.1f %%  %8llu calls\n", syms[k].name, syms[k].incl / secs / 1e6, 100 * syms[k].incl / dec, (unsigned long long)syms[k].calls);
     printf("self:\n"); qsort(syms, nsyms, sizeof *syms, byself);

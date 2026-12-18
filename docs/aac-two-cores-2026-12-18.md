@@ -41,8 +41,8 @@ Main core load = decoding left on it + DSP (1.1, measured) + playback overhead (
 - Main core: parse frame N+1 while the second core does the filter bank of frame N. Then wait for it, output N, start N+1.
 - Second `spec_coef1/2` pair (8 KB) so the main core can write N+1 while the other core reads N. `transf_buf`,
   `fb_intermed` and the IMDCT are then used by the second core only: no copies needed. The IMDCT/FFT has no writable statics.
-- **IRAM:** limit is 128 KB, 5.8 KB free now. Moving the window tables (`sine_win.h`, `kbd_win.h`) and the HE-AAC `qmf_c`
-  table to DRAM frees 9.2 KB, so ~15 KB: enough for 8 KB + a thread stack. Built and run in the emulator: identical
+- **IRAM:** limit is 128 KB, 5.8 KB free now. Moving the window tables (`sine_win.h`, `kbd_win.h`)
+  to DRAM frees 9.2 KB, so ~15 KB: enough for 8 KB + a thread stack. Built and run in the emulator: identical
   output, only +0.12 M cycles/s.
 - Thread/semaphores as in `mpa.c` (`MPA_SYNTH_ON_COP`).
 - Fall back to the normal path for HE-AAC (SBR), LTP and mono, and drain the pipeline on seek and end of track.
@@ -55,3 +55,27 @@ The PLL's own power would add to that; the second core being awake ~60 % of the 
 
 **Cheap test first:** the codec split alone, at 30 MHz, can be timed with test_codec. Only if it reaches ~160 % realtime or more
 is the 24 MHz mode worth building and giving a battery run.
+
+## Implementation (2026-12-18, emulator only, NOT yet run on the iPod)
+
+Branch `exp/aac-two-cores` in `rockbox/`, patch in `patches/experiments/`. New `libfaad/fb_cop.c/.h`; `aac.c` outputs one frame late.
+Only the KBD tables had to move to DRAM (1.2 KB of IRAM left). HE-AAC isn't compiled in for this target (no `CODEC_AAC_SBR_DEC`).
+Mono files stay on one core.
+
+| 128k file, emulator | One core | Two cores |
+|---|---|---|
+| Time per second of audio (M cycles) | 28.3 | **14.7** |
+| Main core busy | 28.3 | 13.9 |
+| Second core busy | - | 14.5 |
+
+(192k: 16.2, 256k: 18.1 M cycles per second of audio.)
+
+Checks with `tools/arm7sim/compare_aac.sh OLD.elf NEW.elf` (~20 s, 18 cases): output identical to the one-core decoder for 96-256k, 32/48 kHz,
+mono, damaged and cut-off files, trimming, no second core, and shifted timing between cores. Seek and stop drop exactly the one frame in flight
+(23 ms). The emulator models non-coherent caches and reports unsafe sharing: none (it does catch a planted bug). One real bug
+was found and fixed this way: mono files came out one frame early, because libfaad reports mono as 2 channels.
+
+Not modelled: memory contention between the cores, the real kernel's thread switching, and interrupts.
+
+**iPod test:** replace only `/.rockbox/codecs/aac.codec` (keep the old one as backup), then test_codec "Speed test folder" on `/codec_test`, boost off.
+One core gave 104.5 % realtime without DSP and 101.0 % with. Expected now ~200 % / ~190 %. Then listen, seek, skip tracks, and play an MP3 in between.

@@ -1,5 +1,5 @@
 /* Stand-in for the Rockbox core: just enough of codec_api to run one file through a codec.
- * Single-core: thread/semaphore entries are left NULL. Built by run.sh with the target's flags. */
+ * With -DSINGLE_CORE create_thread fails. Built by run.sh with the target's flags. */
 #include "config.h"
 #include "codecs.h"
 #include "metadata.h"
@@ -31,8 +31,37 @@ static bool seek(size_t p) { if (p > (size_t)api.filesize) return false; api.cur
 static void ignore_ul(unsigned long v) { (void)v; }
 static void ignore_sz(size_t v) { (void)v; }
 static void do_nothing(void) { }
+static unsigned int create_thread_(void (*fn)(void), void *stack, size_t size, unsigned flags, const char *name
+                                   IF_PRIO(, int priority) IF_COP(, unsigned int core))
+{
+#ifdef SINGLE_CORE
+    return 0;
+#else
+    register void *a asm("r0") = (void *)fn; register void *b asm("r1") = (char *)stack + size;
+    asm volatile("swi 7" : : "r"(a), "r"(b) : "memory");
+    return 1;
+#endif
+}
+static void thread_wait_(unsigned int id) { (void)id; asm volatile("swi 8" : : : "memory"); }
+static void sem_init_(struct semaphore *s, int max, int start)
+{ register void *a asm("r0") = s; register int b asm("r1") = max; register int c asm("r2") = start; asm volatile("swi 4" : : "r"(a), "r"(b), "r"(c) : "memory"); }
+static int sem_wait_(struct semaphore *s, int timeout)
+{ register void *a asm("r0") = s; (void)timeout; asm volatile("swi 5" : : "r"(a) : "memory"); return 0; }
+static void sem_release_(struct semaphore *s)
+{ register void *a asm("r0") = s; asm volatile("swi 6" : : "r"(a) : "memory"); }
 static void configure(int s, intptr_t v) { (void)s; (void)v; }
-static long command(intptr_t *p) { (void)p; return CODEC_ACTION_NULL; }
+static long command(intptr_t *p)
+{
+#ifdef SEEK_AT /* seek test: at frame SEEK_AT, seek to SEEK_MS (possibly backwards), twice */
+    static int n;
+    if (++n == SEEK_AT || n == 2 * SEEK_AT) { *p = SEEK_MS; return CODEC_ACTION_SEEK_TIME; }
+#endif
+#ifdef HALT_AT
+    static int h;
+    if (++h == HALT_AT) return CODEC_ACTION_HALT;
+#endif
+    (void)p; return CODEC_ACTION_NULL;
+}
 
 void _start(const unsigned char *f, size_t len, int rate)
 {
@@ -40,10 +69,15 @@ void _start(const unsigned char *f, size_t len, int rate)
     memset(&api, 0, sizeof api); memset(&id3, 0, sizeof id3);
     file = f; api.filesize = len; api.id3 = &id3;
     id3.frequency = rate; id3.filesize = len; id3.codectype = AFMT_MP4_AAC; id3.length = 1000;
+#ifdef LEAD_TRIM
+    id3.lead_trim = LEAD_TRIM; id3.tail_trim = TAIL_TRIM;
+#endif
     api.codec_get_buffer = get_buffer; api.pcmbuf_insert = pcm; api.set_elapsed = ignore_ul;
     api.read_filebuf = rdbuf; api.request_buffer = reqbuf; api.advance_buffer = advance; api.seek_buffer = seek;
     api.seek_complete = do_nothing; api.set_offset = ignore_sz; api.configure = configure; api.get_command = command;
     api.yield = do_nothing; api.commit_dcache = do_nothing; api.commit_discard_dcache = do_nothing; api.commit_discard_idcache = do_nothing;
+    api.create_thread = create_thread_; api.thread_wait = thread_wait_;
+    api.semaphore_init = sem_init_; api.semaphore_wait = sem_wait_; api.semaphore_release = sem_release_;
     api.memset = memset; api.memcpy = memcpy; api.memmove = memmove;
 
     *CODEC_HDR->api = &api;
@@ -53,5 +87,7 @@ void _start(const unsigned char *f, size_t len, int rate)
     ret = CODEC_HDR->run_proc();
     host_mark(1);
     if (ret) { host_log("codec_run returned", ret); host_log("file position", api.curpos); host_log("file size", api.filesize); }
+    ret = CODEC_HDR->entry_point(CODEC_UNLOAD);
+    if (ret) host_log("codec unload failed", ret);
     asm volatile("swi 0");
 }

@@ -223,7 +223,11 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
 - 2026-12-18: **two-core AAC feasibility: `docs/aac-two-cores-2026-12-18.md`.** `tools/arm7sim/` (own ARM7 emulator, runs the real
   codec .elf on the PC, matches ffmpeg's output and the iPod's 28.6 M cycles/s) shows the filter bank is **51 %** of decoding.
   One channel per core leaves 24.4 M on the main core (too much for 24 MHz); running the whole filter bank on the COP one
-  frame behind leaves ~17 M. IRAM can be made to fit. Expected gain only ~6 % (rough). Not implemented yet.
+  frame behind leaves ~17 M. IRAM can be made to fit. Expected gain only ~6 % (rough).
+- 2026-12-18: **two-core AAC decoder written, branch `exp/aac-two-cores`** (checked out in `rockbox/`; on top of `custom`, which is unchanged).
+  Emulator: 28.3 -> 14.7 M cycles per second of audio, output identical (`tools/arm7sim/compare_aac.sh`). **Not yet on the iPod.** Next, after the
+  battery run: back up and replace only `/.rockbox/codecs/aac.codec` with `build-test/lib/rbcodec/codecs/aac.codec`, run test_codec (boost off),
+  listening/seek/skip tests. If >= ~160 % realtime: build the 24 MHz no-PLL mode. `build-test/` holds this branch, `build/` still `custom`.
 
 ## Backlog
 

@@ -1,0 +1,753 @@
+From 7fbf8fe127287ef274ce69a88066dc7bf2e5f134 Mon Sep 17 00:00:00 2001
+From: luca <lucapiai98@proton.me>
+Date: Fri, 18 Dec 2026 14:19:20 +0100
+Subject: [PATCH] EXPERIMENT: aac: run the filter bank on the second core
+
+AAC-LC spends half of its time in the filter bank (IMDCT + windowing). On
+PP5022/24 run it on the COP, one frame behind the parsing on the main core.
+Output is delayed by one frame; the frame in flight is dropped on seek/stop.
+
+Everything shared between the cores is in (uncached) IRAM. The second
+spectrum buffer pair takes the IRAM of the KBD window tables.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ lib/rbcodec/codecs/aac.c             | 261 ++++++++++++++++++---------
+ lib/rbcodec/codecs/libfaad/SOURCES   |   1 +
+ lib/rbcodec/codecs/libfaad/common.h  |  11 ++
+ lib/rbcodec/codecs/libfaad/fb_cop.c  | 124 +++++++++++++
+ lib/rbcodec/codecs/libfaad/fb_cop.h  |  53 ++++++
+ lib/rbcodec/codecs/libfaad/kbd_win.h |   4 +-
+ lib/rbcodec/codecs/libfaad/specrec.c |  42 ++++-
+ lib/rbcodec/codecs/libfaad/structs.h |   1 +
+ 8 files changed, 410 insertions(+), 87 deletions(-)
+ create mode 100644 lib/rbcodec/codecs/libfaad/fb_cop.c
+ create mode 100644 lib/rbcodec/codecs/libfaad/fb_cop.h
+
+diff --git a/lib/rbcodec/codecs/aac.c b/lib/rbcodec/codecs/aac.c
+index 67cfd09de..f092411d1 100644
+--- a/lib/rbcodec/codecs/aac.c
++++ b/lib/rbcodec/codecs/aac.c
+@@ -24,6 +24,8 @@
+ #include "libfaad/common.h"
+ #include "libfaad/structs.h"
+ #include "libfaad/decoder.h"
++#include "libfaad/syntax.h"
++#include "libfaad/fb_cop.h"
+ 
+ CODEC_HEADER
+ 
+@@ -32,6 +34,120 @@ CODEC_HEADER
+  * for each frame. */
+ #define FAAD_BYTE_BUFFER_SIZE (2048-12)
+ 
++/* Output position and trimming state */
++static struct
++{
++    uint64_t sound_samples_done;
++    int lead_trim;
++    bool empty_first_frame;
++} out;
++
++#ifdef FAAD_FB_ON_COP
++static bool have_cop_thread = false;
++
++/* The frame whose filter bank was started last, not yet output */
++static struct
++{
++    bool valid;
++    uint32_t i;
++    unsigned int frame_samples;
++} prev;
++#endif
++
++/* Trim frame i, which is in decoder->time_out, and output it. With insert
++ * false only the position and trimming state are updated. */
++static void output_frame(NeAACDecHandle decoder, const demux_res_t *demux_res,
++                         uint32_t i, unsigned int frame_samples, bool insert)
++{
++    int framelength;
++
++    if (out.empty_first_frame)
++    {
++        /* Remove the first frame from lead_trim, under the assumption
++         * that it had the same size as this frame
++         */
++        out.empty_first_frame = false;
++        out.lead_trim -= frame_samples;
++
++        if (out.lead_trim < 0)
++        {
++            out.lead_trim = 0;
++        }
++    }
++
++    /* Gather number of samples for the decoded frame. */
++    framelength = frame_samples - out.lead_trim;
++
++    if (i == demux_res->num_sample_byte_sizes - 1)
++    {
++        // Size of the last frame
++        const uint32_t sample_duration = (demux_res->num_time_to_samples > 0) ?
++            demux_res->time_to_sample[demux_res->num_time_to_samples - 1].sample_duration :
++            frame_samples;
++
++        /* Currently limited to at most one frame of tail_trim.
++         * Seems to be enough.
++         */
++        if (ci->id3->tail_trim == 0 && sample_duration < frame_samples)
++        {
++            /* Subtract lead_trim just in case we decode a file with only
++             * one audio frame with actual data (lead_trim is usually zero
++             * here).
++             */
++            framelength = sample_duration - out.lead_trim;
++        }
++        else
++        {
++            framelength -= ci->id3->tail_trim;
++        }
++    }
++
++    if (framelength > 0)
++    {
++        if (insert)
++            ci->pcmbuf_insert(&decoder->time_out[0][out.lead_trim],
++                              &decoder->time_out[1][out.lead_trim],
++                              framelength);
++        out.sound_samples_done += framelength;
++        /* Update the elapsed-time indicator */
++        if (insert)
++            ci->set_elapsed((out.sound_samples_done * 1000) / ci->id3->frequency);
++    }
++
++    if (out.lead_trim > 0)
++    {
++        /* frame_samples can be 0 for frame 0. We still want to
++         * remove it from lead_trim, so do that during frame 1.
++         */
++        if (0 == i && 0 == frame_samples)
++        {
++            out.empty_first_frame = true;
++        }
++
++        out.lead_trim -= frame_samples;
++
++        if (out.lead_trim < 0)
++        {
++            out.lead_trim = 0;
++        }
++    }
++}
++
++#ifdef FAAD_FB_ON_COP
++/* Wait for the second core and output the frame it was working on, if any */
++static void finish_prev_frame(NeAACDecHandle decoder,
++                              const demux_res_t *demux_res, bool insert)
++{
++    fb_cop_wait();
++
++    if (prev.valid)
++    {
++        prev.valid = false;
++        output_frame(decoder, demux_res, prev.i, prev.frame_samples, insert);
++    }
++}
++#endif
++
+ /* this is the codec entry point */
+ enum codec_status codec_main(enum codec_entry_call_reason reason)
+ {
+@@ -39,7 +155,16 @@ enum codec_status codec_main(enum codec_entry_call_reason reason)
+         /* Generic codec initialisation */
+         ci->configure(DSP_SET_STEREO_MODE, STEREO_NONINTERLEAVED);
+         ci->configure(DSP_SET_SAMPLE_DEPTH, 29);
++#ifdef FAAD_FB_ON_COP
++        /* Without the thread everything just runs on this core */
++        have_cop_thread = fb_cop_create();
++#endif
+     }
++#ifdef FAAD_FB_ON_COP
++    else if (reason == CODEC_UNLOAD) {
++        fb_cop_quit();
++    }
++#endif
+ 
+     return CODEC_OK;
+ }
+@@ -56,11 +181,8 @@ enum codec_status codec_run(void)
+     size_t n;
+     demux_res_t demux_res;
+     stream_t input_stream;
+-    uint64_t sound_samples_done;
+     uint32_t elapsed_time;
+     int file_offset;
+-    int framelength;
+-    int lead_trim = 0;
+     unsigned int frame_samples;
+     uint32_t i;
+     unsigned char* buffer;
+@@ -74,7 +196,13 @@ enum codec_status codec_run(void)
+     void *ret;
+     long action;
+     intptr_t param;
+-    bool empty_first_frame = false;
++
++    memset(&out, 0, sizeof(out));
++#ifdef FAAD_FB_ON_COP
++    /* Nothing of the previous track may be left on the second core */
++    fb_cop_reset();
++    prev.valid = false;
++#endif
+ 
+     /* Clean and initialize decoder structures */
+     memset(&demux_res , 0, sizeof(demux_res));
+@@ -119,6 +247,16 @@ enum codec_status codec_run(void)
+         return CODEC_ERROR;
+     }
+ 
++#ifdef FAAD_FB_ON_COP
++    /* Plain AAC-LC only: SBR processes time_out further right after the filter
++     * bank. Mono frames are never deferred, see reconstruct_single_channel(). */
++    decoder->fb_on_cop = have_cop_thread && decoder->object_type == LC;
++#ifdef SBR_DEC
++    if (decoder->sbr_present_flag == 1 || decoder->forceUpSampling == 1)
++        decoder->fb_on_cop = false;
++#endif
++#endif
++
+ #ifdef SBR_DEC
+     /* Check for need of special handling for seek/resume and elapsed time. */
+     if (ci->id3->needs_upsampling_correction) {
+@@ -138,23 +276,23 @@ enum codec_status codec_run(void)
+          * upsampling files the resulting sound_samples_done must be expanded
+          * by a factor of 2. This is done via using sbr_fac. */
+         if (m4a_seek_raw(&demux_res, &input_stream, file_offset,
+-                         &sound_samples_done, &i, &seek_idx)) {
+-            sound_samples_done *= sbr_fac;
++                         &out.sound_samples_done, &i, &seek_idx)) {
++            out.sound_samples_done *= sbr_fac;
+         } else {
+-            sound_samples_done = 0;
++            out.sound_samples_done = 0;
+         }
+         NeAACDecPostSeekReset(decoder, i);
+-        elapsed_time = sound_samples_done * 1000LL / ci->id3->frequency;
++        elapsed_time = out.sound_samples_done * 1000LL / ci->id3->frequency;
+     } else {
+         elapsed_time = 0;
+-        sound_samples_done = 0;
++        out.sound_samples_done = 0;
+     }
+ 
+     ci->set_elapsed(elapsed_time);
+ 
+     if (i == 0)
+     {
+-        lead_trim = ci->id3->lead_trim;
++        out.lead_trim = ci->id3->lead_trim;
+     }
+ 
+     /* The main decoding loop */
+@@ -167,20 +305,24 @@ enum codec_status codec_run(void)
+ 
+         /* Deal with any pending seek requests */
+         if (action == CODEC_ACTION_SEEK_TIME) {
++#ifdef FAAD_FB_ON_COP
++            /* Drop the frame from before the seek */
++            finish_prev_frame(decoder, &demux_res, false);
++#endif
+             /* Seek to the desired time position. Important: When seeking in SBR
+              * upsampling files the seek_time must be divided by 2 when calling
+              * m4a_seek and the resulting sound_samples_done must be expanded
+              * by a factor 2. This is done via using sbr_fac. */
+             if (m4a_seek(&demux_res, &input_stream,
+                          (uint64_t) param * ci->id3->frequency / sbr_fac / 1000ULL,
+-                         &sound_samples_done, &i, &seek_idx)) {
+-                sound_samples_done *= sbr_fac;
+-                elapsed_time = sound_samples_done * 1000LL / ci->id3->frequency;
++                         &out.sound_samples_done, &i, &seek_idx)) {
++                out.sound_samples_done *= sbr_fac;
++                elapsed_time = out.sound_samples_done * 1000LL / ci->id3->frequency;
+                 ci->set_elapsed(elapsed_time);
+ 
+                 if (i == 0)
+                 {
+-                    lead_trim = ci->id3->lead_trim;
++                    out.lead_trim = ci->id3->lead_trim;
+                 }
+             }
+             NeAACDecPostSeekReset(decoder, i);
+@@ -218,7 +360,12 @@ enum codec_status codec_run(void)
+             // In files with gaps between chunks and reduced lookup_table we can't properly detect all gaps
+             // in m4a_check_sample_offset.  So just ignore decode errors till next chunk present in lookup_table 
+             if (file_offset > 0)
++            {
++#ifdef FAAD_FB_ON_COP
++                finish_prev_frame(decoder, &demux_res, true);
++#endif
+                 return CODEC_ERROR;
++            }
+         }
+ 
+         /* Advance codec buffer (no need to call set_offset because of this) */
+@@ -229,80 +376,28 @@ enum codec_status codec_run(void)
+ 
+         frame_samples = frame_info.samples >> 1;
+ 
+-        if (empty_first_frame)
++#ifdef FAAD_FB_ON_COP
++        /* A frame prepared for the second core only becomes PCM while the next
++         * one is parsed here. Output the one before, then start it. */
++        finish_prev_frame(decoder, &demux_res, true);
++        if (fb_cop_start())
+         {
+-            /* Remove the first frame from lead_trim, under the assumption
+-             * that it had the same size as this frame
+-             */
+-            empty_first_frame = false;
+-            lead_trim -= frame_samples;
+-
+-            if (lead_trim < 0)
+-            {
+-                lead_trim = 0;
+-            }
+-        }
+-
+-        /* Gather number of samples for the decoded frame. */
+-        framelength = frame_samples - lead_trim;
+-
+-        if (i == demux_res.num_sample_byte_sizes - 1)
+-        {
+-            // Size of the last frame
+-            const uint32_t sample_duration = (demux_res.num_time_to_samples > 0) ?
+-                demux_res.time_to_sample[demux_res.num_time_to_samples - 1].sample_duration :
+-                frame_samples;
+-
+-            /* Currently limited to at most one frame of tail_trim.
+-             * Seems to be enough.
+-             */
+-            if (ci->id3->tail_trim == 0 && sample_duration < frame_samples)
+-            {
+-                /* Subtract lead_trim just in case we decode a file with only
+-                 * one audio frame with actual data (lead_trim is usually zero
+-                 * here).
+-                 */
+-                framelength = sample_duration - lead_trim;
+-            }
+-            else
+-            {
+-                framelength -= ci->id3->tail_trim;
+-            }
+-        }
+-
+-        if (framelength > 0)
+-        {
+-            ci->pcmbuf_insert(&decoder->time_out[0][lead_trim],
+-                              &decoder->time_out[1][lead_trim],
+-                              framelength);
+-            sound_samples_done += framelength;
+-            /* Update the elapsed-time indicator */
+-            elapsed_time = ((uint64_t) sound_samples_done * 1000) /
+-                ci->id3->frequency;
+-            ci->set_elapsed(elapsed_time);
+-        }
+-
+-        if (lead_trim > 0)
+-        {
+-            /* frame_info.samples can be 0 for frame 0. We still want to
+-             * remove it from lead_trim, so do that during frame 1.
+-             */
+-            if (0 == i && 0 == frame_info.samples)
+-            {
+-                empty_first_frame = true;
+-            }
+-
+-            lead_trim -= frame_samples;
+-
+-            if (lead_trim < 0)
+-            {
+-                lead_trim = 0;
+-            }
++            prev.valid = true;
++            prev.i = i;
++            prev.frame_samples = frame_samples;
+         }
++        else
++#endif
++            output_frame(decoder, &demux_res, i, frame_samples, true);
+ 
+         ++i;
+     }
+ 
+-    LOGF("AAC: Decoded %lu samples\n", (unsigned long)sound_samples_done);
++#ifdef FAAD_FB_ON_COP
++    /* The last frame, unless playback was stopped */
++    finish_prev_frame(decoder, &demux_res, action != CODEC_ACTION_HALT);
++#endif
++
++    LOGF("AAC: Decoded %lu samples\n", (unsigned long)out.sound_samples_done);
+     return CODEC_OK;
+ }
+diff --git a/lib/rbcodec/codecs/libfaad/SOURCES b/lib/rbcodec/codecs/libfaad/SOURCES
+index 8447354fd..7b58ef93a 100644
+--- a/lib/rbcodec/codecs/libfaad/SOURCES
++++ b/lib/rbcodec/codecs/libfaad/SOURCES
+@@ -3,6 +3,7 @@ common.c
+ decoder.c
+ drc.c
+ error.c
++fb_cop.c
+ filtbank.c
+ huffman.c
+ is.c
+diff --git a/lib/rbcodec/codecs/libfaad/common.h b/lib/rbcodec/codecs/libfaad/common.h
+index 3b45f46ff..141ba1500 100644
+--- a/lib/rbcodec/codecs/libfaad/common.h
++++ b/lib/rbcodec/codecs/libfaad/common.h
+@@ -48,6 +48,10 @@ extern "C" {
+ #define ICODE_ATTR_FAAD_LARGE_IRAM  ICODE_ATTR
+ #define ICONST_ATTR_FAAD_LARGE_IRAM ICONST_ATTR
+ #define IBSS_ATTR_FAAD_XLR
++#if NUM_CORES > 1
++/* Run the AAC-LC filter bank on the second core, see fb_cop.h */
++#define FAAD_FB_ON_COP
++#endif
+ 
+ #elif (CONFIG_CPU == S5L8700) || (CONFIG_CPU == S5L8701)
+ /* Very large IRAM. Move even more data to it. */
+@@ -65,6 +69,13 @@ extern "C" {
+ #define IBSS_ATTR_FAAD_XLR
+ #endif
+ 
++/* The second core's buffers need the IRAM of the KBD window tables */
++#ifdef FAAD_FB_ON_COP
++#define ICONST_ATTR_FAAD_KBD
++#else
++#define ICONST_ATTR_FAAD_KBD        ICONST_ATTR
++#endif
++
+ /* Used to allocate several SBR + PS arrays and variables statically. */
+ #define FAAD_STATIC_ALLOC
+ 
+diff --git a/lib/rbcodec/codecs/libfaad/fb_cop.c b/lib/rbcodec/codecs/libfaad/fb_cop.c
+new file mode 100644
+index 000000000..b2e448494
+--- /dev/null
++++ b/lib/rbcodec/codecs/libfaad/fb_cop.c
+@@ -0,0 +1,124 @@
++/***************************************************************************
++ * Run the AAC-LC filter bank on the second core. See fb_cop.h.
++ *
++ * The cores' caches are not coherent, so everything written by one core and
++ * read by the other is in IRAM, which isn't cached: the job, the semaphores,
++ * the spectrum buffers (specrec.c), the overlap and time buffers (decoder.c).
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ ***************************************************************************/
++#include "fb_cop.h"
++
++#ifdef FAAD_FB_ON_COP
++#include "structs.h"
++#include "filtbank.h"
++
++struct fb_job
++{
++    uint8_t  object_type;
++    uint16_t frame_len;
++    struct fb_channel ch[2];
++};
++
++/* shared between the cores */
++static struct fb_job running IBSS_ATTR;
++static struct semaphore done_sem IBSS_ATTR;
++static struct semaphore pending_sem IBSS_ATTR;
++static volatile int die IBSS_ATTR;
++static int stack[DEFAULT_STACK_SIZE/sizeof(int)] IBSS_ATTR;
++
++/* main core only */
++static struct fb_job prepared;
++static bool is_prepared = false;
++static bool is_running = false;
++static unsigned int thread_id = 0;
++int fb_cop_spec_idx = 0;
++
++static void fb_cop_thread(void)
++{
++    while (1)
++    {
++        ci->semaphore_wait(&pending_sem, TIMEOUT_BLOCK);
++
++        if (die)
++            break;
++
++        for (int i = 0; i < 2; i++)
++        {
++            struct fb_channel *c = &running.ch[i];
++            ifilter_bank(c->window_sequence, c->window_shape,
++                         c->window_shape_prev, c->freq_in, c->time_out,
++                         c->overlap, running.object_type, running.frame_len);
++        }
++
++        ci->semaphore_release(&done_sem);
++    }
++}
++
++bool fb_cop_create(void)
++{
++    ci->semaphore_init(&done_sem, 1, 0);
++    ci->semaphore_init(&pending_sem, 1, 0);
++    die = 0;
++
++    thread_id = ci->create_thread(fb_cop_thread, stack, sizeof(stack), 0,
++                                  "aacdec" IF_PRIO(, PRIORITY_PLAYBACK)
++                                  IF_COP(, COP));
++    return thread_id != 0;
++}
++
++void fb_cop_quit(void)
++{
++    if (thread_id == 0)
++        return;
++
++    fb_cop_wait();
++    die = 1;
++    ci->semaphore_release(&pending_sem);
++    ci->thread_wait(thread_id);
++    thread_id = 0;
++}
++
++struct fb_channel * fb_cop_prepare(uint8_t object_type, uint16_t frame_len)
++{
++    prepared.object_type = object_type;
++    prepared.frame_len = frame_len;
++    is_prepared = true;
++    return prepared.ch;
++}
++
++void fb_cop_wait(void)
++{
++    if (is_running)
++    {
++        ci->semaphore_wait(&done_sem, TIMEOUT_BLOCK);
++        is_running = false;
++    }
++}
++
++bool fb_cop_start(void)
++{
++    if (!is_prepared)
++        return false;
++
++    running = prepared;
++    is_prepared = false;
++    is_running = true;
++    /* The COP now reads this pair, so the next frame goes to the other one */
++    fb_cop_spec_idx ^= 1;
++    ci->semaphore_release(&pending_sem);
++    return true;
++}
++
++void fb_cop_reset(void)
++{
++    fb_cop_wait();
++    is_prepared = false;
++}
++#endif /* FAAD_FB_ON_COP */
+diff --git a/lib/rbcodec/codecs/libfaad/fb_cop.h b/lib/rbcodec/codecs/libfaad/fb_cop.h
+new file mode 100644
+index 000000000..83f004a08
+--- /dev/null
++++ b/lib/rbcodec/codecs/libfaad/fb_cop.h
+@@ -0,0 +1,53 @@
++/***************************************************************************
++ * Run the AAC-LC filter bank on the second core (PP502x COP), one frame
++ * behind the bitstream parsing that stays on the main core.
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ ***************************************************************************/
++#ifndef __FB_COP_H__
++#define __FB_COP_H__
++
++#include "common.h"
++
++#ifdef FAAD_FB_ON_COP
++
++/* One channel's ifilter_bank() arguments */
++struct fb_channel
++{
++    uint8_t window_sequence;
++    uint8_t window_shape;
++    uint8_t window_shape_prev;
++    real_t *freq_in;
++    real_t *time_out;
++    real_t *overlap;
++};
++
++/* Which of the two spectrum buffer pairs the main core may write to */
++extern int fb_cop_spec_idx;
++
++/* Thread life cycle: from codec_main(), on CODEC_LOAD / CODEC_UNLOAD */
++bool fb_cop_create(void);
++void fb_cop_quit(void);
++
++/* Describe the work for the frame being decoded, without starting it.
++ * Slots 0 and 1 are the two channels. */
++struct fb_channel * fb_cop_prepare(uint8_t object_type, uint16_t frame_len);
++
++/* Wait until the COP is idle: time_out then holds the last started frame */
++void fb_cop_wait(void);
++
++/* Start the prepared frame. The COP must be idle. Returns false if there is
++ * none, e.g. in mono files: time_out then already holds the decoded frame. */
++bool fb_cop_start(void);
++
++/* Forget a frame that was prepared but not started */
++void fb_cop_reset(void);
++
++#endif /* FAAD_FB_ON_COP */
++#endif /* __FB_COP_H__ */
+diff --git a/lib/rbcodec/codecs/libfaad/kbd_win.h b/lib/rbcodec/codecs/libfaad/kbd_win.h
+index 8abd3c070..70d97522d 100644
+--- a/lib/rbcodec/codecs/libfaad/kbd_win.h
++++ b/lib/rbcodec/codecs/libfaad/kbd_win.h
+@@ -37,7 +37,7 @@ extern "C" {
+ #pragma warning(disable:4244)
+ #endif
+ 
+-static const real_t kbd_long_1024[] ICONST_ATTR MEM_ALIGN_ATTR =
++static const real_t kbd_long_1024[] ICONST_ATTR_FAAD_KBD MEM_ALIGN_ATTR =
+ {
+     FRAC_CONST(0.00029256153896361),
+     FRAC_CONST(0.00042998567353047),
+@@ -2030,7 +2030,7 @@ static const real_t kbd_long_960[] MEM_ALIGN_ATTR = {
+ };
+ #endif
+ 
+-static const real_t kbd_short_128[] ICONST_ATTR MEM_ALIGN_ATTR =
++static const real_t kbd_short_128[] ICONST_ATTR_FAAD_KBD MEM_ALIGN_ATTR =
+ {
+     FRAC_CONST(4.3795702929468881e-005),
+     FRAC_CONST(0.00011867384265436617),
+diff --git a/lib/rbcodec/codecs/libfaad/specrec.c b/lib/rbcodec/codecs/libfaad/specrec.c
+index 02deb298b..e6b170cc9 100644
+--- a/lib/rbcodec/codecs/libfaad/specrec.c
++++ b/lib/rbcodec/codecs/libfaad/specrec.c
+@@ -39,6 +39,7 @@
+ #include <stdlib.h>
+ #include "specrec.h"
+ #include "filtbank.h"
++#include "fb_cop.h"
+ #include "syntax.h"
+ #include "iq_table.h"
+ #include "ms.h"
+@@ -285,8 +286,14 @@ static const uint16_t *const swb_offset_128_window[] ICONST_ATTR =
+ 
+ /* static variables */
+ /* used by reconstruct_single_channel() and reconstruct_channel_pair() */
+-static real_t spec_coef1[FRAME_LEN] IBSS_ATTR MEM_ALIGN_ATTR;
+-static real_t spec_coef2[FRAME_LEN] IBSS_ATTR MEM_ALIGN_ATTR;
++#ifdef FAAD_FB_ON_COP
++/* Two pairs: the second core reads one while the next frame fills the other */
++static real_t spec_coef[2][2][FRAME_LEN] IBSS_ATTR MEM_ALIGN_ATTR;
++#define SPEC_COEF(ch) (spec_coef[fb_cop_spec_idx][ch])
++#else
++static real_t spec_coef[2][FRAME_LEN] IBSS_ATTR MEM_ALIGN_ATTR;
++#define SPEC_COEF(ch) (spec_coef[ch])
++#endif
+ 
+ /* 4.5.2.3.4 */
+ /*
+@@ -670,6 +677,7 @@ static uint8_t allocate_channel_pair(NeAACDecHandle hDecoder,
+ uint8_t reconstruct_single_channel(NeAACDecHandle hDecoder, ic_stream *ics,
+                                    element *sce, int16_t *spec_data)
+ {
++    real_t * const spec_coef1 = SPEC_COEF(0);
+     uint8_t retval, output_channels;
+ 
+ #ifdef PROFILE
+@@ -770,6 +778,12 @@ uint8_t reconstruct_single_channel(NeAACDecHandle hDecoder, ic_stream *ics,
+ #ifdef SSR_DEC
+     if (hDecoder->object_type != SSR)
+     {
++#endif
++#ifdef FAAD_FB_ON_COP
++        /* Mono isn't deferred, but ifilter_bank() must never run on both cores
++         * at once (only possible if a stream mixes mono and stereo) */
++        if (hDecoder->fb_on_cop)
++            fb_cop_wait();
+ #endif
+         ifilter_bank(ics->window_sequence,ics->window_shape,
+             hDecoder->window_shape_prev[sce->channel],spec_coef1,
+@@ -869,6 +883,8 @@ uint8_t reconstruct_single_channel(NeAACDecHandle hDecoder, ic_stream *ics,
+ uint8_t reconstruct_channel_pair(NeAACDecHandle hDecoder, ic_stream *ics1, ic_stream *ics2,
+                                  element *cpe, int16_t *spec_data1, int16_t *spec_data2)
+ {
++    real_t * const spec_coef1 = SPEC_COEF(0);
++    real_t * const spec_coef2 = SPEC_COEF(1);
+     uint8_t retval;
+ 
+ #ifdef PROFILE
+@@ -1016,6 +1032,27 @@ uint8_t reconstruct_channel_pair(NeAACDecHandle hDecoder, ic_stream *ics1, ic_st
+     if (hDecoder->object_type != SSR)
+     {
+ #endif
++#ifdef FAAD_FB_ON_COP
++        if (hDecoder->fb_on_cop)
++        {
++            struct fb_channel *fb = fb_cop_prepare(hDecoder->object_type,
++                                                   hDecoder->frameLength);
++            fb[0].window_sequence   = ics1->window_sequence;
++            fb[0].window_shape      = ics1->window_shape;
++            fb[0].window_shape_prev = hDecoder->window_shape_prev[cpe->channel];
++            fb[0].freq_in           = spec_coef1;
++            fb[0].time_out          = hDecoder->time_out[cpe->channel];
++            fb[0].overlap           = hDecoder->fb_intermed[cpe->channel];
++            fb[1].window_sequence   = ics2->window_sequence;
++            fb[1].window_shape      = ics2->window_shape;
++            fb[1].window_shape_prev = hDecoder->window_shape_prev[cpe->paired_channel];
++            fb[1].freq_in           = spec_coef2;
++            fb[1].time_out          = hDecoder->time_out[cpe->paired_channel];
++            fb[1].overlap           = hDecoder->fb_intermed[cpe->paired_channel];
++        }
++        else
++#endif
++        {
+         ifilter_bank(ics1->window_sequence,ics1->window_shape, 
+             hDecoder->window_shape_prev[cpe->channel],spec_coef1,
+             hDecoder->time_out[cpe->channel], hDecoder->fb_intermed[cpe->channel],
+@@ -1024,6 +1061,7 @@ uint8_t reconstruct_channel_pair(NeAACDecHandle hDecoder, ic_stream *ics1, ic_st
+             hDecoder->window_shape_prev[cpe->paired_channel], spec_coef2,
+             hDecoder->time_out[cpe->paired_channel], hDecoder->fb_intermed[cpe->paired_channel],
+             hDecoder->object_type, hDecoder->frameLength);
++        }
+ #ifdef SSR_DEC
+     } else {
+         ssr_decode(&(ics1->ssr), hDecoder->fb, ics1->window_sequence, ics1->window_shape,
+diff --git a/lib/rbcodec/codecs/libfaad/structs.h b/lib/rbcodec/codecs/libfaad/structs.h
+index a6114f412..8314d6a37 100644
+--- a/lib/rbcodec/codecs/libfaad/structs.h
++++ b/lib/rbcodec/codecs/libfaad/structs.h
+@@ -384,6 +384,7 @@ typedef struct
+     uint8_t aacSpectralDataResilienceFlag;
+ #endif
+     uint16_t frameLength;
++    uint8_t fb_on_cop; /* defer the filter bank to the second core */
+     uint8_t postSeekResetFlag;
+ 
+     uint32_t frame;
+-- 
+2.56.1
+
