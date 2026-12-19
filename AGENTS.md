@@ -228,6 +228,12 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   Emulator: 28.3 -> 14.7 M cycles per second of audio, output identical (`tools/arm7sim/compare_aac.sh`). **Not yet on the iPod.** Next, after the
   battery run: back up and replace only `/.rockbox/codecs/aac.codec` with `build-test/lib/rbcodec/codecs/aac.codec`, run test_codec (boost off),
   listening/seek/skip tests. If >= ~160 % realtime: build the 24 MHz no-PLL mode. `build-test/` holds this branch, `build/` still `custom`.
+- 2026-12-19: **accessory-supply run: 52.7 h** (Rockbox's running-time counter; Battery Bench wasn't running, so no log). Fair gain ~1-3 %, within noise.
+  Line Out is most likely still ON (no `lineout: off` in config.cfg): the owner should switch it off and check. Tip: `CRT` in `/.rockbox/.resume.cfg`
+  = seconds of running time since the charger was unplugged, a free backup of every run's length.
+- 2026-12-19: **two-core `aac.codec` INSTALLED on the iPod** (sha256 dd3be457...; rest of the firmware is still `custom` `1deff32ec1-261215`). Old codec:
+  `/aac.codec.one-core-backup` on the iPod and `backups/aac-codec-1deff32ec1/`. Emulator on the owner's real test song: identical output, 27.8 -> 15.4 M
+  cycles/s. Next: test_codec folder test with boost off (one core: 101-104.5 %; expect ~175-195 %), then listening/seek/skip.
 
 ## Backlog
 

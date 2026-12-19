@@ -7,6 +7,7 @@ One line per run: date, file, build, conditions, result.
 | 2026-12-08 | `2026-12-08_baseline_v4.0.txt` (+ `.png`) | baseline v4.0 `2bbe1354ed-261207` (unmodified) | no headphones, whole library shuffle + repeat all, volume -11 dB, brightness 32, hold switch broken (no lock). Started at 4095 mV, shown as 89 %: probably full (owner: Rockbox never shows 100 %, see notes); not charging | **49.1 h** to low-battery power-off (3356 mV). Slope -9.4 mV/h (80→20 %). If the start wasn't full, up to ~55 h |
 | 2026-12-11 | `2026-12-11_custom_1deff32ec1.txt` (+ `.png`) | custom `1deff32ec1-261211` (powerstats, key lock, battery calibration) | same as baseline; full charge on a wall charger (4160 mV, 100 %); locked with Left+Right (screen off) | **51.2 h**, then stopped abruptly at 3466 mV / 3 % (no end line). Same drain as baseline over equal voltage ranges (±1 %) |
 | 2026-12-15 | `2026-12-15_race-to-idle_7954a12aa4.txt` (+ `.png`) | EXPERIMENT race to idle `7954a12aa4-261214` (custom + CPU always 80 MHz) | same as the custom run (wall charge, 4152 mV). Stopped on purpose by plugging in USB | 22.7 h down to 3784 mV / 43 %. **Lasts 25 % less than 30 MHz** over equal voltage ranges |
+| 2026-12-17 | no log | custom `1deff32ec1-261215` | same usage; Accessory Power Supply **off**, Line Out apparently still **on** (see notes). Battery Bench not running | **52.7 h** to a clean power-off, from Rockbox's own running-time counter |
 
 ## Notes on the baseline run (2026-12-08)
 
@@ -60,3 +61,15 @@ One line per run: date, file, build, conditions, result.
 - Rough model (assumption: power = fixed + a × average clock + work; only two points, so not a proof): average clock
   custom ≈ 32 MHz vs 80 MHz, so each extra MHz costs ~0.7 % of the custom build's power. It predicts a fixed 36 MHz
   would be ~3 % worse and 40 MHz ~5 % worse than today's 30 MHz + short boosts.
+
+## Notes on the accessory-supply run (2026-12-17): no log, about +1 to +3 %
+
+- Battery Bench was not running, so there are no voltages or power stats. (`battery_bench.txt` on the iPod only held the tail of the
+  race-to-idle run, flushed after that log was renamed. Now `battery_bench_race-to-idle_tail.txt`.)
+- Runtime from `.resume.cfg`: `CRT` (running time since the charger was unplugged) = 189,760 s = **52.71 h**. It equals the iPod clock
+  difference between the two resume files (52.71 h), and for the custom run the same counter shows 51.23 h vs 51.22 h in the log.
+  Playlist index 0 -> 728 = 4.3 min per song: it played all the time.
+- +1.5 h (2.9 %) over the custom run. But that one died abruptly at 3466 mV; the baseline lasted 0.7 h more from there, so
+  the fair gain is more like **+0.8 h (~1.5 %)**. Runs vary by ~1 % and the starting voltage is unknown: not proof of a gain.
+- Settings: `config.cfg` has `accessory power supply: off` but no `lineout` line. Only non-default values are written and the default
+  is on, so line out was most likely still on.
