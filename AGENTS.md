@@ -263,6 +263,10 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
 - 2026-12-20: **variant results** (`measurements/aac_diag_2026-12-20/`): IRAM clashes confirmed, but net gain is small. Best: **d** (second core's code + Huffman
   code in DRAM), period 14.29 -> 13.62 ms per frame (-4.7 %), ~165 % realtime on the whole song, ~155 % with DSP (calculated). d frees ~10 KB of IRAM.
   Next: d + a second output buffer in that IRAM, so output/DSP overlap the second core (expect ~165 % with DSP), then the 24 MHz no-PLL mode.
+- 2026-12-20: **two-core AAC version 2 INSTALLED** (`exp/aac-two-cores` 11d988caf, patch `experiments/0005`, applies after 0002; sha256 fc387d24...): IMDCT/FFT/Huffman
+  code in DRAM + second output buffer, see `docs/aac-two-cores-2026-12-18.md`. Emulator checks all passed. Version 1 backup: `/aac.codec.two-core-v1-backup` on the
+  iPod and `backups/aac-codec-two-core-v1/`. Next: test_codec folder test with and without DSP, boost off (expect ~165 % both; v1: 156 / ~148 %), listening + skip/seek.
+  If >= ~160 %: 24 MHz no-PLL mode. (`exp/aac-diag` is still based on version 1.)
 
 ## Backlog
 

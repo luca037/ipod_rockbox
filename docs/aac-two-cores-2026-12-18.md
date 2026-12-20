@@ -79,3 +79,16 @@ Not modelled: memory contention between the cores, the real kernel's thread swit
 
 **iPod test:** replace only `/.rockbox/codecs/aac.codec` (keep the old one as backup), then test_codec "Speed test folder" on `/codec_test`, boost off.
 One core gave 104.5 % realtime without DSP and 101.0 % with. Expected now ~200 % / ~190 %. Then listen, seek, skip tracks, and play an MP3 in between.
+
+## Version 2 (2026-12-20)
+
+After the on-device measurements (`measurements/aac_diag_2026-12-20/`):
+
+- **Less IRAM contention:** IMDCT, FFT and Huffman code run from DRAM through each core's own cache. The IMDCT/FFT are shared library code, so libfaad
+  compiles its own copy (`fb_mdct.c`, `fb_fft.c`); other codecs are byte-identical.
+- **Output overlaps the second core:** a second pair of output buffers (`fb_cop_time_buf`, in the IRAM freed above). The next frame is started *before*
+  the finished one is output, so `pcmbuf_insert()` (DSP) runs while the second core works.
+- Emulator: 18 comparison cases and the real song identical to the one-core decoder (apart from the dropped frame at stop/seek, as in version 1), 0 unsafe
+  accesses. With a stand-in DSP step of ~1.1 M cycles/s (`-DSLOW_PCM=6500`): version 1 16.51 M, version 2 14.90 M cycles/s; with a very slow output step
+  (60000) the sound is still identical, so the buffers never collide.
+- Expected on the iPod at 30 MHz: ~165 % realtime, with or without DSP (version 1: 156 %, ~148 % with DSP). To be measured.

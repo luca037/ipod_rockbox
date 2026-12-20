@@ -1,0 +1,294 @@
+From 11d988cafff06cafeef5c411043b7c8de82fd196 Mon Sep 17 00:00:00 2001
+From: luca <lucapiai98@proton.me>
+Date: Sun, 20 Dec 2026 18:45:45 +0100
+Subject: [PATCH] EXPERIMENT: aac: less IRAM contention, output overlaps the
+ second core
+
+Run the IMDCT, FFT and Huffman code from DRAM through each core's own cache,
+and give the output a second pair of buffers, so that pcmbuf_insert() (DSP)
+runs while the second core works on the next frame.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ lib/rbcodec/codecs/aac.c             | 68 +++++++++++++++++++---------
+ lib/rbcodec/codecs/libfaad/SOURCES   |  2 +
+ lib/rbcodec/codecs/libfaad/common.h  |  8 +++-
+ lib/rbcodec/codecs/libfaad/fb_cop.c  |  2 +
+ lib/rbcodec/codecs/libfaad/fb_cop.h  |  8 +++-
+ lib/rbcodec/codecs/libfaad/fb_fft.c  | 18 ++++++++
+ lib/rbcodec/codecs/libfaad/fb_mdct.c | 18 ++++++++
+ 7 files changed, 99 insertions(+), 25 deletions(-)
+ create mode 100644 lib/rbcodec/codecs/libfaad/fb_fft.c
+ create mode 100644 lib/rbcodec/codecs/libfaad/fb_mdct.c
+
+diff --git a/lib/rbcodec/codecs/aac.c b/lib/rbcodec/codecs/aac.c
+index f092411d1..aea3dc2d5 100644
+--- a/lib/rbcodec/codecs/aac.c
++++ b/lib/rbcodec/codecs/aac.c
+@@ -51,12 +51,16 @@ static struct
+     bool valid;
+     uint32_t i;
+     unsigned int frame_samples;
++    real_t *time_out[2];
+ } prev;
++
++/* The pair of output buffers decoder->time_out doesn't point to */
++static real_t *spare_out[2];
+ #endif
+ 
+-/* Trim frame i, which is in decoder->time_out, and output it. With insert
++/* Trim frame i, which is in time_out, and output it. With insert
+  * false only the position and trimming state are updated. */
+-static void output_frame(NeAACDecHandle decoder, const demux_res_t *demux_res,
++static void output_frame(real_t * const time_out[], const demux_res_t *demux_res,
+                          uint32_t i, unsigned int frame_samples, bool insert)
+ {
+     int framelength;
+@@ -105,8 +109,8 @@ static void output_frame(NeAACDecHandle decoder, const demux_res_t *demux_res,
+     if (framelength > 0)
+     {
+         if (insert)
+-            ci->pcmbuf_insert(&decoder->time_out[0][out.lead_trim],
+-                              &decoder->time_out[1][out.lead_trim],
++            ci->pcmbuf_insert(&time_out[0][out.lead_trim],
++                              &time_out[1][out.lead_trim],
+                               framelength);
+         out.sound_samples_done += framelength;
+         /* Update the elapsed-time indicator */
+@@ -134,17 +138,39 @@ static void output_frame(NeAACDecHandle decoder, const demux_res_t *demux_res,
+ }
+ 
+ #ifdef FAAD_FB_ON_COP
+-/* Wait for the second core and output the frame it was working on, if any */
+-static void finish_prev_frame(NeAACDecHandle decoder,
+-                              const demux_res_t *demux_res, bool insert)
++/* Wait for the second core and output the frame it was working on, if any.
++ * With start, give it the next frame first, if one was prepared (frame i), so
++ * that it works during the output. Returns whether it got one. */
++static bool finish_prev_frame(NeAACDecHandle decoder,
++                              const demux_res_t *demux_res, bool insert,
++                              bool start, uint32_t i,
++                              unsigned int frame_samples)
+ {
+     fb_cop_wait();
+ 
++    typeof(prev) done = prev;
++    prev.valid = start && fb_cop_start();
++
+     if (prev.valid)
+     {
+-        prev.valid = false;
+-        output_frame(decoder, demux_res, prev.i, prev.frame_samples, insert);
++        prev.i = i;
++        prev.frame_samples = frame_samples;
++
++        /* The frame after it goes to the other buffers, whose contents
++         * (done) are output below, before anything new is decoded */
++        for (int ch = 0; ch < 2; ch++)
++        {
++            prev.time_out[ch] = decoder->time_out[ch];
++            decoder->time_out[ch] = spare_out[ch];
++            spare_out[ch] = prev.time_out[ch];
++        }
+     }
++
++    if (done.valid)
++        output_frame(done.time_out, demux_res, done.i, done.frame_samples,
++                     insert);
++
++    return prev.valid;
+ }
+ #endif
+ 
+@@ -250,6 +276,8 @@ enum codec_status codec_run(void)
+ #ifdef FAAD_FB_ON_COP
+     /* Plain AAC-LC only: SBR processes time_out further right after the filter
+      * bank. Mono frames are never deferred, see reconstruct_single_channel(). */
++    spare_out[0] = fb_cop_time_buf[0];
++    spare_out[1] = fb_cop_time_buf[1];
+     decoder->fb_on_cop = have_cop_thread && decoder->object_type == LC;
+ #ifdef SBR_DEC
+     if (decoder->sbr_present_flag == 1 || decoder->forceUpSampling == 1)
+@@ -307,7 +335,7 @@ enum codec_status codec_run(void)
+         if (action == CODEC_ACTION_SEEK_TIME) {
+ #ifdef FAAD_FB_ON_COP
+             /* Drop the frame from before the seek */
+-            finish_prev_frame(decoder, &demux_res, false);
++            finish_prev_frame(decoder, &demux_res, false, false, 0, 0);
+ #endif
+             /* Seek to the desired time position. Important: When seeking in SBR
+              * upsampling files the seek_time must be divided by 2 when calling
+@@ -362,7 +390,7 @@ enum codec_status codec_run(void)
+             if (file_offset > 0)
+             {
+ #ifdef FAAD_FB_ON_COP
+-                finish_prev_frame(decoder, &demux_res, true);
++                finish_prev_frame(decoder, &demux_res, true, false, 0, 0);
+ #endif
+                 return CODEC_ERROR;
+             }
+@@ -378,24 +406,20 @@ enum codec_status codec_run(void)
+ 
+ #ifdef FAAD_FB_ON_COP
+         /* A frame prepared for the second core only becomes PCM while the next
+-         * one is parsed here. Output the one before, then start it. */
+-        finish_prev_frame(decoder, &demux_res, true);
+-        if (fb_cop_start())
+-        {
+-            prev.valid = true;
+-            prev.i = i;
+-            prev.frame_samples = frame_samples;
+-        }
+-        else
++         * one is parsed here: start it and output the one before. Otherwise
++         * the frame is already complete. */
++        if (!finish_prev_frame(decoder, &demux_res, true, true, i,
++                               frame_samples))
+ #endif
+-            output_frame(decoder, &demux_res, i, frame_samples, true);
++            output_frame(decoder->time_out, &demux_res, i, frame_samples, true);
+ 
+         ++i;
+     }
+ 
+ #ifdef FAAD_FB_ON_COP
+     /* The last frame, unless playback was stopped */
+-    finish_prev_frame(decoder, &demux_res, action != CODEC_ACTION_HALT);
++    finish_prev_frame(decoder, &demux_res, action != CODEC_ACTION_HALT,
++                      false, 0, 0);
+ #endif
+ 
+     LOGF("AAC: Decoded %lu samples\n", (unsigned long)out.sound_samples_done);
+diff --git a/lib/rbcodec/codecs/libfaad/SOURCES b/lib/rbcodec/codecs/libfaad/SOURCES
+index 7b58ef93a..ed81e2e5f 100644
+--- a/lib/rbcodec/codecs/libfaad/SOURCES
++++ b/lib/rbcodec/codecs/libfaad/SOURCES
+@@ -4,6 +4,8 @@ decoder.c
+ drc.c
+ error.c
+ fb_cop.c
++fb_fft.c
++fb_mdct.c
+ filtbank.c
+ huffman.c
+ is.c
+diff --git a/lib/rbcodec/codecs/libfaad/common.h b/lib/rbcodec/codecs/libfaad/common.h
+index 141ba1500..97680d822 100644
+--- a/lib/rbcodec/codecs/libfaad/common.h
++++ b/lib/rbcodec/codecs/libfaad/common.h
+@@ -45,12 +45,16 @@ extern "C" {
+ #elif (CONFIG_CPU == PP5022) || (CONFIG_CPU == PP5024) || (CONFIG_CPU == S5L8702)
+ /* Enough IRAM to move additional data and code to it. */
+ #define IBSS_ATTR_FAAD_LARGE_IRAM   IBSS_ATTR
+-#define ICODE_ATTR_FAAD_LARGE_IRAM  ICODE_ATTR
+ #define ICONST_ATTR_FAAD_LARGE_IRAM ICONST_ATTR
+ #define IBSS_ATTR_FAAD_XLR
+ #if NUM_CORES > 1
+-/* Run the AAC-LC filter bank on the second core, see fb_cop.h */
++/* Run the AAC-LC filter bank on the second core, see fb_cop.h.
++ * The cores slow each other down when both use IRAM, so code runs from DRAM,
++ * through each core's own cache. That also makes room for more buffers. */
+ #define FAAD_FB_ON_COP
++#define ICODE_ATTR_FAAD_LARGE_IRAM
++#else
++#define ICODE_ATTR_FAAD_LARGE_IRAM  ICODE_ATTR
+ #endif
+ 
+ #elif (CONFIG_CPU == S5L8700) || (CONFIG_CPU == S5L8701)
+diff --git a/lib/rbcodec/codecs/libfaad/fb_cop.c b/lib/rbcodec/codecs/libfaad/fb_cop.c
+index b2e448494..196380054 100644
+--- a/lib/rbcodec/codecs/libfaad/fb_cop.c
++++ b/lib/rbcodec/codecs/libfaad/fb_cop.c
+@@ -33,6 +33,8 @@ static struct semaphore pending_sem IBSS_ATTR;
+ static volatile int die IBSS_ATTR;
+ static int stack[DEFAULT_STACK_SIZE/sizeof(int)] IBSS_ATTR;
+ 
++real_t fb_cop_time_buf[2][FRAME_LEN] IBSS_ATTR MEM_ALIGN_ATTR;
++
+ /* main core only */
+ static struct fb_job prepared;
+ static bool is_prepared = false;
+diff --git a/lib/rbcodec/codecs/libfaad/fb_cop.h b/lib/rbcodec/codecs/libfaad/fb_cop.h
+index 83f004a08..423f6e5ec 100644
+--- a/lib/rbcodec/codecs/libfaad/fb_cop.h
++++ b/lib/rbcodec/codecs/libfaad/fb_cop.h
+@@ -17,6 +17,8 @@
+ 
+ #ifdef FAAD_FB_ON_COP
+ 
++#include "structs.h" /* FRAME_LEN */
++
+ /* One channel's ifilter_bank() arguments */
+ struct fb_channel
+ {
+@@ -31,6 +33,10 @@ struct fb_channel
+ /* Which of the two spectrum buffer pairs the main core may write to */
+ extern int fb_cop_spec_idx;
+ 
++/* Second pair of output buffers: the COP fills one pair while the main core
++ * outputs the other. The codec swaps them with decoder->time_out. */
++extern real_t fb_cop_time_buf[2][FRAME_LEN];
++
+ /* Thread life cycle: from codec_main(), on CODEC_LOAD / CODEC_UNLOAD */
+ bool fb_cop_create(void);
+ void fb_cop_quit(void);
+@@ -39,7 +45,7 @@ void fb_cop_quit(void);
+  * Slots 0 and 1 are the two channels. */
+ struct fb_channel * fb_cop_prepare(uint8_t object_type, uint16_t frame_len);
+ 
+-/* Wait until the COP is idle: time_out then holds the last started frame */
++/* Wait until the COP is idle: the last started frame is then complete */
+ void fb_cop_wait(void);
+ 
+ /* Start the prepared frame. The COP must be idle. Returns false if there is
+diff --git a/lib/rbcodec/codecs/libfaad/fb_fft.c b/lib/rbcodec/codecs/libfaad/fb_fft.c
+new file mode 100644
+index 000000000..fbe4c88f9
+--- /dev/null
++++ b/lib/rbcodec/codecs/libfaad/fb_fft.c
+@@ -0,0 +1,18 @@
++/***************************************************************************
++ * The codec library's FFT (fft-ffmpeg.c), compiled again to run from DRAM instead of
++ * IRAM, see common.h. The linker finds this copy before the library's.
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ ***************************************************************************/
++
++#include "common.h"
++#ifdef FAAD_FB_ON_COP
++#define ICODE_ATTR_TREMOR_MDCT
++#include "../lib/fft-ffmpeg.c"
++#endif
+diff --git a/lib/rbcodec/codecs/libfaad/fb_mdct.c b/lib/rbcodec/codecs/libfaad/fb_mdct.c
+new file mode 100644
+index 000000000..6f304bd1b
+--- /dev/null
++++ b/lib/rbcodec/codecs/libfaad/fb_mdct.c
+@@ -0,0 +1,18 @@
++/***************************************************************************
++ * The codec library's IMDCT (mdct.c), compiled again to run from DRAM instead of
++ * IRAM, see common.h. The linker finds this copy before the library's.
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ ***************************************************************************/
++
++#include "common.h"
++#ifdef FAAD_FB_ON_COP
++#define ICODE_ATTR_TREMOR_MDCT
++#include "../lib/mdct.c"
++#endif
+-- 
+2.56.1
+

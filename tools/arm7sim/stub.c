@@ -20,6 +20,10 @@ static void host_mark(int n)
 static void *get_buffer(size_t *size) { *size = sizeof heap; return heap; }
 static void pcm(const void *ch1, const void *ch2, int count)
 {
+#ifdef SLOW_PCM /* stand-in for the DSP: n loops of 4 cycles before the samples are read */
+    { int n_ = SLOW_PCM; asm volatile("1: subs %0, %0, #1\n bne 1b" : "+r"(n_) : : "cc"); }
+#endif
+
     register const void *a asm("r0") = ch1; register const void *b asm("r1") = ch2; register int c asm("r2") = count;
     asm volatile("swi 1" : : "r"(a), "r"(b), "r"(c) : "memory");
 }
