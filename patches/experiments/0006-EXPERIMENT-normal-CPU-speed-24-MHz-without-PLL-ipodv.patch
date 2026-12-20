@@ -1,0 +1,141 @@
+From b2b00372e641ffcae780aef12aac6e617216af7f Mon Sep 17 00:00:00 2001
+From: luca <lucapiai98@proton.me>
+Date: Sun, 20 Dec 2026 19:00:47 +0100
+Subject: [PATCH] EXPERIMENT: normal CPU speed = 24 MHz without PLL (ipodvideo)
+
+CUSTOM_NORMAL_24MHZ: run from the 24 MHz crystal with the PLL off whenever
+the CPU isn't boosted. Every ATA DMA transfer is done boosted, because
+UDMA 2 isn't stable at 24 MHz.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ firmware/export/config/ipodvideo.h     |  5 +++++
+ firmware/target/arm/pp/ata-pp5020.c    | 12 ++++++++----
+ firmware/target/arm/pp/ata-target.h    | 10 +++++++++-
+ firmware/target/arm/pp/system-pp502x.c |  2 +-
+ firmware/target/arm/pp/system-target.h |  4 ++++
+ 5 files changed, 27 insertions(+), 6 deletions(-)
+
+diff --git a/firmware/export/config/ipodvideo.h b/firmware/export/config/ipodvideo.h
+index cd06fcb0b..7ee6fea53 100644
+--- a/firmware/export/config/ipodvideo.h
++++ b/firmware/export/config/ipodvideo.h
+@@ -223,6 +223,11 @@
+ /* Custom build: power statistics (firmware/powerstats.c) */
+ #ifndef BOOTLOADER
+ #define HAVE_POWERSTATS
++
++/* Custom: the normal CPU speed is 24 MHz straight from the crystal, with the
++ * PLL switched off, instead of 30 MHz from the PLL. AAC only keeps up because
++ * its filter bank runs on the second core. */
++#define CUSTOM_NORMAL_24MHZ
+ #endif
+ 
+ /* Custom build: this iPod's hold switch is broken (always reads unlocked).
+diff --git a/firmware/target/arm/pp/ata-pp5020.c b/firmware/target/arm/pp/ata-pp5020.c
+index 735121569..335237b58 100644
+--- a/firmware/target/arm/pp/ata-pp5020.c
++++ b/firmware/target/arm/pp/ata-pp5020.c
+@@ -101,10 +101,14 @@ static const unsigned long tm_udma[] = {
+ #endif
+ };
+ 
+-#if ATA_MAX_UDMA > 2
++#ifdef ATA_DMA_BOOST
+ static bool dma_boosted = false;
++#ifdef CUSTOM_NORMAL_24MHZ
++static const bool dma_needs_boost = true; /* any mode */
++#else
+ static bool dma_needs_boost;
+ #endif
++#endif
+ 
+ static int ata_is_ssd = 0;
+ 
+@@ -123,7 +127,7 @@ void ata_dma_set_mode(unsigned char mode) {
+     mode &= 0xF8;
+     if (mode == 0x40 && modeidx <= ATA_MAX_UDMA) {
+         IDE0_PRI_TIMING1 = tm_udma[modeidx];
+-#if ATA_MAX_UDMA > 2
++#if defined(ATA_DMA_BOOST) && !defined(CUSTOM_NORMAL_24MHZ)
+         if (modeidx > 2)
+             dma_needs_boost = true;
+         else
+@@ -183,7 +187,7 @@ bool ata_dma_setup(void *addr, unsigned long bytes, bool write) {
+             return false;
+     }
+ 
+-#if ATA_MAX_UDMA > 2
++#ifdef ATA_DMA_BOOST
+     if (dma_needs_boost && !dma_boosted) {
+         cpu_boost(true);
+         dma_boosted = true;
+@@ -246,7 +250,7 @@ bool ata_dma_finish(void) {
+     IDE0_CFG &= ~0x8000;
+     IDE_DMA_CONTROL &= ~0x80000001;
+ 
+-#if ATA_MAX_UDMA > 2
++#ifdef ATA_DMA_BOOST
+     if (dma_boosted) {
+         cpu_boost(false);
+         dma_boosted = false;
+diff --git a/firmware/target/arm/pp/ata-target.h b/firmware/target/arm/pp/ata-target.h
+index ddf4056db..374d81c35 100644
+--- a/firmware/target/arm/pp/ata-target.h
++++ b/firmware/target/arm/pp/ata-target.h
+@@ -71,7 +71,11 @@
+  *
+  * A slower mode is used on iPod 4Gs due to reported instabilities.
+  */
+-#if CPUFREQ_NORMAL >= 30000000 && !defined(IPOD_4G)
++#ifdef CUSTOM_NORMAL_24MHZ
++/* UDMA 2 isn't stable at 24 MHz: do every DMA transfer boosted */
++#define ATA_MAX_UDMA 2
++#define ATA_DMA_BOOST
++#elif CPUFREQ_NORMAL >= 30000000 && !defined(IPOD_4G)
+ #define ATA_MAX_UDMA 2
+ #elif CPUFREQ_NORMAL >= 24000000
+ #define ATA_MAX_UDMA 1
+@@ -83,6 +87,10 @@
+ #define ATA_MAX_UDMA 1
+ #endif
+ 
++#if ATA_MAX_UDMA > 2
++#define ATA_DMA_BOOST /* the faster modes need it */
++#endif
++
+ #endif /* HAVE_ATA_DMA */
+ 
+ #endif /* ATA_TARGET_H */
+diff --git a/firmware/target/arm/pp/system-pp502x.c b/firmware/target/arm/pp/system-pp502x.c
+index 7acc4fe05..e87b995c7 100644
+--- a/firmware/target/arm/pp/system-pp502x.c
++++ b/firmware/target/arm/pp/system-pp502x.c
+@@ -413,7 +413,7 @@ static void pp_set_cpu_frequency(long frequency)
+         CLOCK_SOURCE  = 0x20007777; /* source #1, #2, #3, #4: PLL (#2 active) */
+         scale_suspend_core(false);
+         break;
+-#if 0 /******** CPUFREQ_NORMAL = 24MHz without PLL ********/
++#ifdef CUSTOM_NORMAL_24MHZ /******** CPUFREQ_NORMAL = 24MHz without PLL ********/
+       case CPUFREQ_NORMAL:
+         cpu_frequency =  CPUFREQ_NORMAL;
+         PLL_CONTROL  |=  0x08000000;
+diff --git a/firmware/target/arm/pp/system-target.h b/firmware/target/arm/pp/system-target.h
+index c26e9e1d0..945b5bb75 100644
+--- a/firmware/target/arm/pp/system-target.h
++++ b/firmware/target/arm/pp/system-target.h
+@@ -37,7 +37,11 @@
+ #else /* PP5022, PP5024 */
+ #define CPUFREQ_SLEEP      32768
+ #define CPUFREQ_DEFAULT 24000000
++#ifdef CUSTOM_NORMAL_24MHZ
++#define CPUFREQ_NORMAL  24000000
++#else
+ #define CPUFREQ_NORMAL  30000000
++#endif
+ #define CPUFREQ_MAX     80000000
+ #endif
+ 
+-- 
+2.56.1
+
