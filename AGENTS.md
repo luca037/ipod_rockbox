@@ -238,6 +238,9 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   (`measurements/test_codec_2026-12-20_two-cores/`): 20.3 M cycles/s with DSP at 80 MHz. Not yet measured at 30 MHz (both runs were boosted).
   24 MHz would be ~94 % busy: too tight as is. Next: boost-off test, find the missing 3.7 M (suspect: both cores competing for IRAM),
   then decide on the 24 MHz mode. Line Out still not `off` in config.cfg.
+- 2026-12-20: **two-core AAC at 30 MHz (boost off): 156 % realtime without DSP, 19.2 M cycles/s**, same cycles as at 80 MHz (DSP log came out empty;
+  ~148 % calculated). Emulator estimate: IRAM clashes explain at most 1.5 of the 3.8 M missing cycles. Next: a diagnostic codec + test_codec that
+  time each core's work per frame on the device; then fix, then decide on 24 MHz.
 
 ## Backlog
 

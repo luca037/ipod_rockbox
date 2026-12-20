@@ -72,8 +72,23 @@ static inline uint8_t *ptr(u32 a)
 }
 
 /* ---- cache ---- */
+/* IRAM contention estimate: accesses per core and bank, multiplied per time window. It assumes one access
+ * per bank and cycle; whether the PP5022 works like that is NOT known. Estimate only, cycles are not changed. */
+static double clash[4]; static u32 cnt[4][2][32]; static u64 winend;
+static const int bankshift[4] = { 17, 16, 15, 14 };
+#define WINDOW 4096
+static void iram_access(u32 a)
+{
+    int me = K - cores;
+    if (cores[0].cyc_ >= winend) {
+        for (int m = 0; m < 4; m++) for (int b = 0; b < (0x20000 >> bankshift[m]); b++) clash[m] += (double)cnt[m][0][b] * cnt[m][1][b] / WINDOW;
+        memset(cnt, 0, sizeof cnt); winend = cores[0].cyc_ + WINDOW;
+    }
+    for (int m = 0; m < 4; m++) cnt[m][me][(a - IRAM_BASE) >> bankshift[m]]++;
+}
 static inline void cache(u32 a, int wr)
 {
+    if (dual && a - IRAM_BASE < IRAM_SIZE) iram_access(a);
     if (a >= DRAM_SIZE) { if (a < IRAM_BASE) cyc += misscost / 2; return; }
     if (dual) {
         int me = K - cores + 1; uint8_t *o = &owner[a >> 4];
@@ -370,6 +385,8 @@ int main(int argc, char **argv)
         printf("two cores: main core busy %.2f M/s, second core busy %.2f M/s, second core's stack use %d bytes, unsafe accesses %llu\n",
                (dec - idle0) / secs / 1e6, busy1 / secs / 1e6, (int)(cores[1].r_[13] - cores[1].minsp), (unsigned long long)nunsafe);
     }
+    if (mark[3]) for (int m = 0; m < 4; m++)
+        printf("IRAM clashes if it has %d bank(s) of %3d KB: %.2f M/s of audio\n", 0x20000 >> bankshift[m], 1 << (bankshift[m] - 10), clash[m] / secs / 1e6);
     printf("inclusive:\n");
     for (int k = 0; k < nsyms && syms[k].track; k++) printf("  %-28s %7.3f M/s  %5.1f %%  %8llu calls\n", syms[k].name, syms[k].incl / secs / 1e6, 100 * syms[k].incl / dec, (unsigned long long)syms[k].calls);
     printf("self:\n"); qsort(syms, nsyms, sizeof *syms, byself);

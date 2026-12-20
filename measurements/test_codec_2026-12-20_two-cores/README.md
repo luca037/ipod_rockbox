@@ -13,3 +13,18 @@ Same song and plugin as `../test_codec_2026-12-14/`, firmware `1deff32ec1-261215
 - If the cycle count is the same at 30 MHz (true for one core, not measured for two): ~157 % realtime without DSP, ~148 % with.
 - At 24 MHz: 20.3 + ~2.3 (playback overhead, estimate) = ~22.6 M, i.e. **~94 % busy**. It would barely fit, with little margin for higher bitrates.
 - Owner listened to AAC and MP3 songs: they sound good, no problems reported.
+
+## 30 MHz (boost off), same day
+
+| Log | DSP | One core, 30 MHz | Two cores, 30 MHz | Speedup | M cycles per second of audio |
+|---|---|---|---|---|---|
+| 07 | without (inferred: matches the 19.1 M of log 05) | 104.50 % | **156.22 %** | 1.49x | 28.7 -> 19.2 |
+| 08 | - | - | empty file, result lost | | |
+
+- Same cycle count at 30 and 80 MHz, as with one core. With DSP, from log 06: 30 / 20.3 = ~148 % (calculated).
+- 3.8 M cycles/s more than the emulator (19.2 vs 15.4). Because it is a fixed number of cycles at both speeds, it isn't a fixed delay in time
+  (e.g. waiting for the 10 ms tick).
+- **IRAM contention is probably not the main cause.** Emulator estimate (1 cycle lost per clash): 1.5 M/s if all 128 KB are one
+  bank, 0.6-0.8 M/s with 64 or 32 KB banks. The real bank layout is unknown.
+- Open candidates: the second core runs slower than modelled (`ifilter_bank()`'s own loops and `ff_imdct_calc` are in DRAM, via that core's
+  cache), or kernel overhead per frame. To find out: time each core's work per frame on the iPod.
