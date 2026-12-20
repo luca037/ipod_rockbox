@@ -1,0 +1,188 @@
+From 0f03ad6bcbbc6e9a97cabc6d5dad2c174ae9f623 Mon Sep 17 00:00:00 2001
+From: luca <lucapiai98@proton.me>
+Date: Sun, 20 Dec 2026 17:35:35 +0100
+Subject: [PATCH 4/4] AAC diagnostic: five variants of what runs from IRAM
+
+FAAD_HUFF_CODE_DRAM / FAAD_HUFF_TABLES_DRAM move the main core's Huffman
+decoder / tables to DRAM; test_codec runs aacdiag_a..e, 75 s of song each.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ apps/plugins/test_codec.c            | 90 +++++++++++++++++-----------
+ lib/rbcodec/codecs/libfaad/huffman.c |  7 +++
+ lib/rbcodec/codecs/libfaad/huffman.h |  5 ++
+ 3 files changed, 67 insertions(+), 35 deletions(-)
+
+diff --git a/apps/plugins/test_codec.c b/apps/plugins/test_codec.c
+index 1ea59d201..e280ee0dd 100644
+--- a/apps/plugins/test_codec.c
++++ b/apps/plugins/test_codec.c
+@@ -25,6 +25,8 @@
+ #ifdef AAC_DIAG
+ #include "codecs/aac_diag.h"
+ static struct aac_diag diag;
++static const char *diag_codec;
++#define DIAG_MS 75000 /* length of song decoded per variant */
+ #endif
+ 
+ /* this set the context to use with PLA */
+@@ -482,6 +484,10 @@ static void seek_complete(void)
+ static long get_command(intptr_t *param)
+ {
+     rb->yield();
++#ifdef AAC_DIAG
++    if (elapsed >= DIAG_MS)
++        return CODEC_ACTION_HALT;
++#endif
+     return codec_action;
+     (void)param;
+ }
+@@ -616,7 +622,7 @@ static void codec_thread(void)
+ 
+     codecname = rb->get_codec_filename(track.id3.codectype);
+ #ifdef AAC_DIAG
+-    codecname = "aacdiag"; /* leaves the player's aac.codec alone */
++    codecname = diag_codec; /* leaves the player's aac.codec alone */
+ #endif
+ 
+     /* Load the codec */
+@@ -850,54 +856,68 @@ void plugin_quit(void)
+ #define DIAG_SONG "/codec_test/song.m4a"
+ #define DIAG_LOG  "/aac_diag.txt"
+ 
+-static enum plugin_status diag_run(void)
++static bool diag_one(const char *codec)
+ {
+     static const char * const names[DIAG_MODES] =
+         { "pipe", "cop_alone", "main_alone" };
+-    int out, start_freq;
++    int out;
+ 
+-    wavinfo.fd = -1;
+-    use_dsp = false;
+-    checksum = false;
+-    log_init(false);
+-    log_text("AAC diagnostic, ~3 minutes", true);
+-    start_freq = *rb->cpu_frequency;
++    diag_codec = codec;
++    diag.magic = 0;
++    elapsed = 0;
++    log_text((char *)codec, true);
+ 
+     if (test_track(DIAG_SONG) != PLUGIN_OK || codec_action == CODEC_ACTION_HALT
+         || diag.magic != AAC_DIAG_MAGIC)
+-    {
+-        log_text("No result (stopped, or a file is missing)", true);
+-        codec_action = CODEC_ACTION_NULL;
+-        plugin_quit();
+-        return PLUGIN_OK;
+-    }
++        return false;
+ 
+     /* Written and closed at once: nothing is lost if USB is plugged in */
+     out = rb->open(DIAG_LOG, O_WRONLY|O_CREAT|O_APPEND, 0666);
+     if (out < 0)
+-        log_text("Cannot write " DIAG_LOG, true);
+-    else
++        return false;
++
++    rb->fdprintf(out, "# %s %s cpu %d Hz\n"
++                 "# us totals: mode frames period parse output wait job "
++                 "job_max wake_cop waited wake_main\n", codec, rb->rbversion,
++                 (int)*rb->cpu_frequency);
++    for (int i = 0; i < DIAG_MODES; i++)
+     {
+-        rb->fdprintf(out, "# %s cpu %d -> %d Hz, decode ticks %ld, song ms %ld\n"
+-                     "# us totals: mode frames period parse output wait job "
+-                     "job_max wake_cop waited wake_main\n", rb->rbversion,
+-                     start_freq, (int)*rb->cpu_frequency,
+-                     (long)endtick, (long)track.id3.length);
+-        for (int i = 0; i < DIAG_MODES; i++)
+-        {
+-            const struct aac_diag_mode *m = &diag.mode[i];
+-            rb->fdprintf(out, "%s %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu\n",
+-                names[i],
+-                (unsigned long)m->frames, (unsigned long)m->period,
+-                (unsigned long)m->parse, (unsigned long)m->output,
+-                (unsigned long)m->wait, (unsigned long)m->job,
+-                (unsigned long)m->job_max, (unsigned long)m->wake_cop,
+-                (unsigned long)m->waited, (unsigned long)m->wake_main);
+-        }
+-        rb->close(out);
+-        log_text("DONE. Saved to " DIAG_LOG, true);
++        const struct aac_diag_mode *m = &diag.mode[i];
++        rb->fdprintf(out, "%s %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu\n",
++            names[i],
++            (unsigned long)m->frames, (unsigned long)m->period,
++            (unsigned long)m->parse, (unsigned long)m->output,
++            (unsigned long)m->wait, (unsigned long)m->job,
++            (unsigned long)m->job_max, (unsigned long)m->wake_cop,
++            (unsigned long)m->waited, (unsigned long)m->wake_main);
+     }
++    rb->close(out);
++    return true;
++}
++
++static enum plugin_status diag_run(void)
++{
++    static const char * const codecs[] =
++        { "aacdiag_a", "aacdiag_b", "aacdiag_c", "aacdiag_d", "aacdiag_e" };
++    unsigned int i;
++
++    wavinfo.fd = -1;
++    use_dsp = false;
++    checksum = false;
++    log_init(false);
++
++    for (i = 0; i < ARRAYLEN(codecs); i++)
++        if (!diag_one(codecs[i]))
++            break;
++
++    rb->lcd_clear_display();
++    line = 0;
++    if (i == ARRAYLEN(codecs))
++        log_text("ALL 5 DONE. Saved to " DIAG_LOG, true);
++    else
++        log_text("STOPPED: not all variants ran", true);
+     log_text("Press Select+Play to leave", true);
++    codec_action = CODEC_ACTION_NULL;
+     plugin_quit();
+     return PLUGIN_OK;
+ }
+diff --git a/lib/rbcodec/codecs/libfaad/huffman.c b/lib/rbcodec/codecs/libfaad/huffman.c
+index 93e3a2dfc..1a646fa1b 100644
+--- a/lib/rbcodec/codecs/libfaad/huffman.c
++++ b/lib/rbcodec/codecs/libfaad/huffman.c
+@@ -35,6 +35,13 @@
+ 
+ #include "bits.h"
+ #include "huffman.h"
++
++/* Placement experiments: the second core also works in IRAM, so every access
++ * to it here may have to wait. */
++#ifdef FAAD_HUFF_TABLES_DRAM
++#undef ICONST_ATTR
++#define ICONST_ATTR
++#endif
+ #include "codebook/hcb.h"
+ 
+ 
+diff --git a/lib/rbcodec/codecs/libfaad/huffman.h b/lib/rbcodec/codecs/libfaad/huffman.h
+index 214d3a220..7e662c1ae 100644
+--- a/lib/rbcodec/codecs/libfaad/huffman.h
++++ b/lib/rbcodec/codecs/libfaad/huffman.h
+@@ -33,6 +33,11 @@ extern "C" {
+ #endif
+ 
+ int8_t huffman_scale_factor(bitfile *ld);
++#ifdef FAAD_HUFF_CODE_DRAM
++#undef ICODE_ATTR_FAAD_LARGE_IRAM
++#define ICODE_ATTR_FAAD_LARGE_IRAM
++#endif
++
+ uint8_t huffman_spectral_data(uint8_t cb, bitfile *ld, int16_t *sp) ICODE_ATTR_FAAD_LARGE_IRAM;
+ #ifdef ERROR_RESILIENCE
+ int8_t huffman_spectral_data_2(uint8_t cb, bits_t *ld, int16_t *sp);
+-- 
+2.56.1
+

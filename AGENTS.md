@@ -255,6 +255,11 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   **Line Out is now off** (`lineout: off` in config.cfg), accessory supply off too.
   FAT "not properly unmounted" flag is set since some time before 17:17 today (test_codec_log_08.txt is empty: probably an interrupted write):
   owner to run `fsck.vfat -n`.
+- 2026-12-20: **placement variants INSTALLED for testing** (`exp/aac-diag`, built by `tools/build_aac_variants.sh` into `build-diag-{a..e}/`, plugin from
+  `build-diag/`): `codecs/aacdiag_{a..e}.codec` replace `aacdiag.codec`; aac_diag now runs all five, 75 s of song each (~6 min), appending to
+  `/aac_diag.txt`. a = baseline, b = second core's code (IMDCT/FFT) in DRAM, c = main core's Huffman code in DRAM, d = both, e = d + Huffman tables.
+  Emulator: identical sound, own cost <= +0.25 ms per frame, estimated IRAM clashes -50..-80 %. If b-e aren't faster on the iPod, IRAM isn't the culprit.
+  The player's own `aac.codec` is unchanged. FAT dirty flag cleared by the owner (`fsck.vfat -a`); file system otherwise clean. Remove aacdiag_* + aac_diag.rock when done.
 
 ## Backlog
 

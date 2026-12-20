@@ -1,7 +1,8 @@
 From ffd31d8b1e49e89b5ab798143c1b7ca6e40db84a Mon Sep 17 00:00:00 2001
 From: luca <lucapiai98@proton.me>
 Date: Sun, 20 Dec 2026 17:24:06 +0100
-Subject: [PATCH] AAC diagnostic: time each core's work in the two-core decoder
+Subject: [PATCH 3/4] AAC diagnostic: time each core's work in the two-core
+ decoder
 
 Built only with -DAAC_DIAG. Alternates three setups every 64 frames.
 
