@@ -234,6 +234,10 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
 - 2026-12-19: **two-core `aac.codec` INSTALLED on the iPod** (sha256 dd3be457...; rest of the firmware is still `custom` `1deff32ec1-261215`). Old codec:
   `/aac.codec.one-core-backup` on the iPod and `backups/aac-codec-1deff32ec1/`. Emulator on the owner's real test song: identical output, 27.8 -> 15.4 M
   cycles/s. Next: test_codec folder test with boost off (one core: 101-104.5 %; expect ~175-195 %), then listening/seek/skip.
+- 2026-12-20: **two-core AAC on the iPod: works (owner listened, AAC + MP3 fine), 1.47-1.49x faster, not the predicted 1.8x**
+  (`measurements/test_codec_2026-12-20_two-cores/`): 20.3 M cycles/s with DSP at 80 MHz. Not yet measured at 30 MHz (both runs were boosted).
+  24 MHz would be ~94 % busy: too tight as is. Next: boost-off test, find the missing 3.7 M (suspect: both cores competing for IRAM),
+  then decide on the 24 MHz mode. Line Out still not `off` in config.cfg.
 
 ## Backlog
 
