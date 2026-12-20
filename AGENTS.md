@@ -247,6 +247,14 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   `pipe` = both cores at once, `cop_alone` = main core waits, `main_alone` = filter bank on the main core. Job time in pipe vs cop_alone = cost of the
   cores disturbing each other; cop_alone vs main_alone = is the COP itself slower; wake_* = hand-over cost. Emulator (30 MHz) per frame: parse
   10.1 ms, job 11.4 ms, period 11.9 ms in pipe; wake-ups ~0.02 ms each (assumed cost, not measured). Remove both files when done.
+- 2026-12-20: **diagnostic result (`measurements/aac_diag_2026-12-20/`): the missing speed is the two cores slowing each other down** on shared memory
+  (filter bank 11.25 -> 14.04 ms per frame when both run, parsing 10.29 -> 11.07). Second core alone is full speed, hand-over is only ~0.18 ms.
+  Emulator matches the device when the cores don't overlap. Ideas, untested: (1) run code from DRAM through each core's own 8 KB cache instead of IRAM, to
+  cut IRAM traffic (also frees IRAM); (2) with the freed IRAM, a second output buffer so output + DSP overlap the second core's work.
+  The main core also sleeps 3.2 of 14.8 ms per frame, so playback overhead partly fits there: the earlier "94 % busy at 24 MHz" is pessimistic.
+  **Line Out is now off** (`lineout: off` in config.cfg), accessory supply off too.
+  FAT "not properly unmounted" flag is set since some time before 17:17 today (test_codec_log_08.txt is empty: probably an interrupted write):
+  owner to run `fsck.vfat -n`.
 
 ## Backlog
 
