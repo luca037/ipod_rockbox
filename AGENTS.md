@@ -270,6 +270,13 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
 - 2026-12-20: **version 2 on the iPod, 30 MHz: 182 % realtime, 179 % with DSP** (16.4 / 16.8 M cycles/s; version 1: 156 / ~148 %; one core: 104.5 %), better than
   the ~165 % predicted (not fully explained). Passes the 160 % criterion: at 24 MHz ~80 % busy incl. overhead. **Next: 24 MHz no-PLL mode**, then a battery run.
   Owner's listening verdict on version 2 (clicks, seek/skip) not yet given.
+- 2026-12-20: owner listened to decoder version 2 (seek, skip, pause, MP3): fine. **24 MHz firmware INSTALLED, `b2b00372e6-261220`**, branch **`exp/24mhz`** (on top of
+  `exp/aac-two-cores`; patch `experiments/0006`), built in `build-test/` (so it includes test_codec and test_disk). `CUSTOM_NORMAL_24MHZ` in `config/ipodvideo.h`:
+  CPUFREQ_NORMAL = 24 MHz from the crystal, PLL off (same register sequence as stock's idle mode); boost still 80 MHz. UDMA 2 isn't stable at 24 MHz, so
+  **every ATA DMA transfer runs boosted** (`ATA_DMA_BOOST`); PIO transfers run at 24 MHz with the stock (80 MHz-safe) timings. Powerstats' "CPU 24MHz" = normal speed.
+  Before it: full backup `backups/rockbox-1deff32ec1-261215-two-core-v2/`; diagnostic codecs/plugin removed from the iPod.
+  **To check on the device:** test_disk "Write & verify", test_codec with boost off (expect ~146 % / ~143 % with DSP), playback, boosted % in Power stats;
+  then `fsck.vfat -n`, then a battery run from a full charge with Battery Bench. `build/` still holds `custom`.
 
 ## Backlog
 
