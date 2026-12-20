@@ -260,6 +260,9 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   `/aac_diag.txt`. a = baseline, b = second core's code (IMDCT/FFT) in DRAM, c = main core's Huffman code in DRAM, d = both, e = d + Huffman tables.
   Emulator: identical sound, own cost <= +0.25 ms per frame, estimated IRAM clashes -50..-80 %. If b-e aren't faster on the iPod, IRAM isn't the culprit.
   The player's own `aac.codec` is unchanged. FAT dirty flag cleared by the owner (`fsck.vfat -a`); file system otherwise clean. Remove aacdiag_* + aac_diag.rock when done.
+- 2026-12-20: **variant results** (`measurements/aac_diag_2026-12-20/`): IRAM clashes confirmed, but net gain is small. Best: **d** (second core's code + Huffman
+  code in DRAM), period 14.29 -> 13.62 ms per frame (-4.7 %), ~165 % realtime on the whole song, ~155 % with DSP (calculated). d frees ~10 KB of IRAM.
+  Next: d + a second output buffer in that IRAM, so output/DSP overlap the second core (expect ~165 % with DSP), then the 24 MHz no-PLL mode.
 
 ## Backlog
 
