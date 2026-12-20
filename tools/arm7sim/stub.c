@@ -29,7 +29,18 @@ static void *reqbuf(size_t *real, size_t n) { *real = avail(n); return (void *)(
 static void advance(size_t n) { api.curpos += avail(n); }
 static bool seek(size_t p) { if (p > (size_t)api.filesize) return false; api.curpos = p; return true; }
 static void ignore_ul(unsigned long v) { (void)v; }
+#ifdef AAC_DIAG /* print the diagnostic codec's results */
+#include "aac_diag.h"
+static void ignore_sz(size_t v)
+{
+    static const char * const n[] = { "frames", "period", "parse", "output", "wait", "job", "job_max", "wake_cop", "waited", "wake_main" };
+    const uint32_t *w = (const uint32_t *)v; int m, i;
+    if (*w++ != AAC_DIAG_MAGIC) return;
+    for (m = 0; m < DIAG_MODES; m++) for (i = 0; i < 10; i++) host_log(n[i], *w++);
+}
+#else
 static void ignore_sz(size_t v) { (void)v; }
+#endif
 static void do_nothing(void) { }
 static unsigned int create_thread_(void (*fn)(void), void *stack, size_t size, unsigned flags, const char *name
                                    IF_PRIO(, int priority) IF_COP(, unsigned int core))

@@ -68,6 +68,7 @@ static inline uint8_t *ptr(u32 a)
     if (a < DRAM_SIZE) return dram + a;
     if (a - 0x10000000u < DRAM_SIZE) return dram + (a - 0x10000000u); /* uncached alias */
     if (a - IRAM_BASE < IRAM_SIZE) return iram + (a - IRAM_BASE);
+    if (a == 0x60005010u) { static u32 usec; usec = cyc / 30; return (uint8_t *)&usec; } /* USEC_TIMER at 30 MHz */
     die("bad address", a); return 0;
 }
 

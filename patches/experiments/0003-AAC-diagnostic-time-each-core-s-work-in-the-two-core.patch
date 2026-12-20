@@ -1,0 +1,380 @@
+From ffd31d8b1e49e89b5ab798143c1b7ca6e40db84a Mon Sep 17 00:00:00 2001
+From: luca <lucapiai98@proton.me>
+Date: Sun, 20 Dec 2026 17:24:06 +0100
+Subject: [PATCH] AAC diagnostic: time each core's work in the two-core decoder
+
+Built only with -DAAC_DIAG. Alternates three setups every 64 frames.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ apps/plugins/test_codec.c           | 77 ++++++++++++++++++++++++
+ lib/rbcodec/codecs/aac.c            | 17 ++++++
+ lib/rbcodec/codecs/aac_diag.h       | 35 +++++++++++
+ lib/rbcodec/codecs/libfaad/fb_cop.c | 93 ++++++++++++++++++++++++++---
+ lib/rbcodec/codecs/libfaad/fb_cop.h |  7 +++
+ 5 files changed, 222 insertions(+), 7 deletions(-)
+ create mode 100644 lib/rbcodec/codecs/aac_diag.h
+
+diff --git a/apps/plugins/test_codec.c b/apps/plugins/test_codec.c
+index 91599bfc5..1ea59d201 100644
+--- a/apps/plugins/test_codec.c
++++ b/apps/plugins/test_codec.c
+@@ -22,6 +22,10 @@
+ #include "lib/pluginlib_touchscreen.h"
+ #include "lib/pluginlib_exit.h"
+ #include "lib/pluginlib_actions.h"
++#ifdef AAC_DIAG
++#include "codecs/aac_diag.h"
++static struct aac_diag diag;
++#endif
+ 
+ /* this set the context to use with PLA */
+ static const struct button_mapping *plugin_contexts[] = { pla_main_ctx };
+@@ -490,6 +494,13 @@ static bool loop_track(void)
+ 
+ static void set_offset(size_t value)
+ {
++#ifdef AAC_DIAG
++    /* aacdiag.codec passes its results this way, before it is unloaded */
++    const struct aac_diag *d = (const struct aac_diag *)value;
++    if (d->magic == AAC_DIAG_MAGIC)
++        diag = *d;
++    return;
++#endif
+     ci.id3->offset = value;
+ }
+ 
+@@ -604,6 +615,9 @@ static void codec_thread(void)
+     int res;
+ 
+     codecname = rb->get_codec_filename(track.id3.codectype);
++#ifdef AAC_DIAG
++    codecname = "aacdiag"; /* leaves the player's aac.codec alone */
++#endif
+ 
+     /* Load the codec */
+     res = rb->codec_load_file(codecname, &ci);
+@@ -832,6 +846,63 @@ void plugin_quit(void)
+                        && (btn != TESTCODEC_EXITBUTTON2));
+ }
+ 
++#ifdef AAC_DIAG
++#define DIAG_SONG "/codec_test/song.m4a"
++#define DIAG_LOG  "/aac_diag.txt"
++
++static enum plugin_status diag_run(void)
++{
++    static const char * const names[DIAG_MODES] =
++        { "pipe", "cop_alone", "main_alone" };
++    int out, start_freq;
++
++    wavinfo.fd = -1;
++    use_dsp = false;
++    checksum = false;
++    log_init(false);
++    log_text("AAC diagnostic, ~3 minutes", true);
++    start_freq = *rb->cpu_frequency;
++
++    if (test_track(DIAG_SONG) != PLUGIN_OK || codec_action == CODEC_ACTION_HALT
++        || diag.magic != AAC_DIAG_MAGIC)
++    {
++        log_text("No result (stopped, or a file is missing)", true);
++        codec_action = CODEC_ACTION_NULL;
++        plugin_quit();
++        return PLUGIN_OK;
++    }
++
++    /* Written and closed at once: nothing is lost if USB is plugged in */
++    out = rb->open(DIAG_LOG, O_WRONLY|O_CREAT|O_APPEND, 0666);
++    if (out < 0)
++        log_text("Cannot write " DIAG_LOG, true);
++    else
++    {
++        rb->fdprintf(out, "# %s cpu %d -> %d Hz, decode ticks %ld, song ms %ld\n"
++                     "# us totals: mode frames period parse output wait job "
++                     "job_max wake_cop waited wake_main\n", rb->rbversion,
++                     start_freq, (int)*rb->cpu_frequency,
++                     (long)endtick, (long)track.id3.length);
++        for (int i = 0; i < DIAG_MODES; i++)
++        {
++            const struct aac_diag_mode *m = &diag.mode[i];
++            rb->fdprintf(out, "%s %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu\n",
++                names[i],
++                (unsigned long)m->frames, (unsigned long)m->period,
++                (unsigned long)m->parse, (unsigned long)m->output,
++                (unsigned long)m->wait, (unsigned long)m->job,
++                (unsigned long)m->job_max, (unsigned long)m->wake_cop,
++                (unsigned long)m->waited, (unsigned long)m->wake_main);
++        }
++        rb->close(out);
++        log_text("DONE. Saved to " DIAG_LOG, true);
++    }
++    log_text("Press Select+Play to leave", true);
++    plugin_quit();
++    return PLUGIN_OK;
++}
++#endif
++
+ /* plugin entry point */
+ enum plugin_status plugin_start(const void* parameter)
+ {
+@@ -845,11 +916,13 @@ enum plugin_status plugin_start(const void* parameter)
+     char filename[MAX_PATH];
+     size_t buffer_size;
+ 
++#ifndef AAC_DIAG
+     if (parameter == NULL)
+     {
+         rb->splash(HZ*2, "No File");
+         return PLUGIN_ERROR;
+     }
++#endif
+ 
+     wavbuffer = rb->plugin_get_buffer(&buffer_size);
+     dspbuffer = wavbuffer + buffer_size / 2;
+@@ -870,6 +943,10 @@ enum plugin_status plugin_start(const void* parameter)
+     rb->touchscreen_set_mode(rb->global_settings->touch_mode);
+ #endif
+ 
++#ifdef AAC_DIAG
++    return diag_run();
++#endif
++
+     enum
+     {
+         SPEED_TEST = 0,
+diff --git a/lib/rbcodec/codecs/aac.c b/lib/rbcodec/codecs/aac.c
+index f092411d1..df64da911 100644
+--- a/lib/rbcodec/codecs/aac.c
++++ b/lib/rbcodec/codecs/aac.c
+@@ -143,7 +143,13 @@ static void finish_prev_frame(NeAACDecHandle decoder,
+     if (prev.valid)
+     {
+         prev.valid = false;
++#ifdef AAC_DIAG
++        uint32_t diag_t = DIAG_NOW();
++#endif
+         output_frame(decoder, demux_res, prev.i, prev.frame_samples, insert);
++#ifdef AAC_DIAG
++        fb_diag_output = DIAG_NOW() - diag_t;
++#endif
+     }
+ }
+ #endif
+@@ -351,7 +357,13 @@ enum codec_status codec_run(void)
+         buffer=ci->request_buffer(&n, FAAD_BYTE_BUFFER_SIZE);
+ 
+         /* Decode one block - returned samples will be host-endian */
++#ifdef AAC_DIAG
++        uint32_t diag_t = DIAG_NOW();
++#endif
+         ret = NeAACDecDecode(decoder, &frame_info, buffer, n);
++#ifdef AAC_DIAG
++        fb_diag_parse = DIAG_NOW() - diag_t;
++#endif
+ 
+         /* NeAACDecDecode may sometimes return NULL without setting error. */
+         if (ret == NULL || frame_info.error > 0) {
+@@ -398,6 +410,11 @@ enum codec_status codec_run(void)
+     finish_prev_frame(decoder, &demux_res, action != CODEC_ACTION_HALT);
+ #endif
+ 
++#ifdef AAC_DIAG
++    fb_diag.magic = AAC_DIAG_MAGIC;
++    ci->set_offset((size_t)&fb_diag);
++#endif
++
+     LOGF("AAC: Decoded %lu samples\n", (unsigned long)out.sound_samples_done);
+     return CODEC_OK;
+ }
+diff --git a/lib/rbcodec/codecs/aac_diag.h b/lib/rbcodec/codecs/aac_diag.h
+new file mode 100644
+index 000000000..570c7c253
+--- /dev/null
++++ b/lib/rbcodec/codecs/aac_diag.h
+@@ -0,0 +1,35 @@
++/* Diagnostic build only (-DAAC_DIAG): timings of the two-core AAC decoder,
++ * handed from the codec to test_codec through ci->set_offset(). */
++#ifndef AAC_DIAG_H
++#define AAC_DIAG_H
++#include <stdint.h>
++
++/* The setup changes every DIAG_BLOCK frames */
++#define DIAG_BLOCK 64
++#define DIAG_SKIP  2    /* frames ignored after each change */
++enum { DIAG_PIPE = 0,   /* both cores work at once (normal operation) */
++       DIAG_COP_ALONE,  /* the main core waits while the COP works */
++       DIAG_MAIN_ALONE, /* filter bank on the main core, the COP sleeps */
++       DIAG_MODES };
++
++struct aac_diag_mode
++{
++    uint32_t frames;
++    uint32_t period;    /* us, frame to frame */
++    uint32_t parse;     /* us, NeAACDecDecode() */
++    uint32_t output;    /* us, trimming + pcmbuf_insert() */
++    uint32_t wait;      /* us, main core waiting for the COP */
++    uint32_t job;       /* us, filter bank, on whichever core */
++    uint32_t job_max;
++    uint32_t wake_cop;  /* us, release on the main core -> COP starts */
++    uint32_t waited;    /* frames where the COP finished after the wait began */
++    uint32_t wake_main; /* us, COP done -> main core continues, those frames */
++};
++
++struct aac_diag
++{
++    uint32_t magic;
++    struct aac_diag_mode mode[DIAG_MODES];
++};
++#define AAC_DIAG_MAGIC 0x44494147
++#endif
+diff --git a/lib/rbcodec/codecs/libfaad/fb_cop.c b/lib/rbcodec/codecs/libfaad/fb_cop.c
+index b2e448494..c8e662a52 100644
+--- a/lib/rbcodec/codecs/libfaad/fb_cop.c
++++ b/lib/rbcodec/codecs/libfaad/fb_cop.c
+@@ -40,6 +40,26 @@ static bool is_running = false;
+ static unsigned int thread_id = 0;
+ int fb_cop_spec_idx = 0;
+ 
++#ifdef AAC_DIAG
++struct aac_diag fb_diag;
++uint32_t fb_diag_parse, fb_diag_output;
++static volatile uint32_t t_cop_start IBSS_ATTR; /* written by the COP */
++static volatile uint32_t t_cop_end IBSS_ATTR;
++static uint32_t t_release, t_prev_start, d_wait, d_wake_main, d_waited, d_job, d_wake_cop;
++static uint32_t frame_no;
++#endif
++
++static void run_job(void)
++{
++    for (int i = 0; i < 2; i++)
++    {
++        struct fb_channel *c = &running.ch[i];
++        ifilter_bank(c->window_sequence, c->window_shape,
++                     c->window_shape_prev, c->freq_in, c->time_out,
++                     c->overlap, running.object_type, running.frame_len);
++    }
++}
++
+ static void fb_cop_thread(void)
+ {
+     while (1)
+@@ -49,13 +69,13 @@ static void fb_cop_thread(void)
+         if (die)
+             break;
+ 
+-        for (int i = 0; i < 2; i++)
+-        {
+-            struct fb_channel *c = &running.ch[i];
+-            ifilter_bank(c->window_sequence, c->window_shape,
+-                         c->window_shape_prev, c->freq_in, c->time_out,
+-                         c->overlap, running.object_type, running.frame_len);
+-        }
++#ifdef AAC_DIAG
++        t_cop_start = DIAG_NOW();
++        run_job();
++        t_cop_end = DIAG_NOW();
++#else
++        run_job();
++#endif
+ 
+         ci->semaphore_release(&done_sem);
+     }
+@@ -97,8 +117,19 @@ void fb_cop_wait(void)
+ {
+     if (is_running)
+     {
++#ifdef AAC_DIAG
++        uint32_t t0 = DIAG_NOW(), t1;
++#endif
+         ci->semaphore_wait(&done_sem, TIMEOUT_BLOCK);
+         is_running = false;
++#ifdef AAC_DIAG
++        t1 = DIAG_NOW();
++        d_wait = t1 - t0;
++        d_job = t_cop_end - t_cop_start;
++        d_wake_cop = t_cop_start - t_release;
++        d_waited = (int32_t)(t_cop_end - t0) > 0;
++        d_wake_main = d_waited ? t1 - t_cop_end : 0;
++#endif
+     }
+ }
+ 
+@@ -107,8 +138,56 @@ bool fb_cop_start(void)
+     if (!is_prepared)
+         return false;
+ 
++#ifdef AAC_DIAG
++    {
++        /* Account for the period that ends here. It began with the previous
++         * start, so it belongs to that frame's mode. */
++        uint32_t now = DIAG_NOW();
++        uint32_t last = frame_no - 1; /* frame whose job was started then */
++
++        if (frame_no > 0 && last % DIAG_BLOCK >= DIAG_SKIP)
++        {
++            struct aac_diag_mode *m =
++                &fb_diag.mode[last / DIAG_BLOCK % DIAG_MODES];
++            m->frames++;
++            m->period += now - t_prev_start;
++            m->parse += fb_diag_parse;
++            m->output += fb_diag_output;
++            m->wait += d_wait;
++            m->job += d_job;
++            if (d_job > m->job_max)
++                m->job_max = d_job;
++            m->wake_cop += d_wake_cop;
++            m->waited += d_waited;
++            m->wake_main += d_wake_main;
++        }
++        fb_diag_parse = fb_diag_output = 0;
++        d_wait = d_job = d_wake_cop = d_waited = d_wake_main = 0;
++        t_prev_start = now;
++    }
++#endif
+     running = prepared;
+     is_prepared = false;
++#ifdef AAC_DIAG
++    {
++        unsigned int mode = frame_no++ / DIAG_BLOCK % DIAG_MODES;
++
++        fb_cop_spec_idx ^= 1;
++        if (mode == DIAG_MAIN_ALONE)
++        {
++            uint32_t t = DIAG_NOW();
++            run_job();
++            d_job = DIAG_NOW() - t;
++            return true;
++        }
++        is_running = true;
++        t_release = DIAG_NOW();
++        ci->semaphore_release(&pending_sem);
++        if (mode == DIAG_COP_ALONE)
++            fb_cop_wait();
++        return true;
++    }
++#endif
+     is_running = true;
+     /* The COP now reads this pair, so the next frame goes to the other one */
+     fb_cop_spec_idx ^= 1;
+diff --git a/lib/rbcodec/codecs/libfaad/fb_cop.h b/lib/rbcodec/codecs/libfaad/fb_cop.h
+index 83f004a08..7884bd602 100644
+--- a/lib/rbcodec/codecs/libfaad/fb_cop.h
++++ b/lib/rbcodec/codecs/libfaad/fb_cop.h
+@@ -46,6 +46,13 @@ void fb_cop_wait(void);
+  * none, e.g. in mono files: time_out then already holds the decoded frame. */
+ bool fb_cop_start(void);
+ 
++#ifdef AAC_DIAG
++#include "../aac_diag.h"
++extern struct aac_diag fb_diag;
++extern uint32_t fb_diag_parse, fb_diag_output; /* of the current frame, us */
++#define DIAG_NOW() ((uint32_t)USEC_TIMER)
++#endif
++
+ /* Forget a frame that was prepared but not started */
+ void fb_cop_reset(void);
+ 
+-- 
+2.56.1
+

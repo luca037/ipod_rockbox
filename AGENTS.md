@@ -241,6 +241,12 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
 - 2026-12-20: **two-core AAC at 30 MHz (boost off): 156 % realtime without DSP, 19.2 M cycles/s**, same cycles as at 80 MHz (DSP log came out empty;
   ~148 % calculated). Emulator estimate: IRAM clashes explain at most 1.5 of the 3.8 M missing cycles. Next: a diagnostic codec + test_codec that
   time each core's work per frame on the device; then fix, then decide on 24 MHz.
+- 2026-12-20: **AAC diagnostic on the iPod** (branch `exp/aac-diag`, on top of `exp/aac-two-cores`; `build-diag/` = that branch with
+  `EXTRA_DEFINES=-DHAVE_TEST_PLUGINS -DAAC_DIAG`). Two added files, nothing replaced: `codecs/aacdiag.codec` and `rocks/apps/aac_diag.rock`
+  (Plugins -> Applications -> aac_diag, ~3 min, plays no sound, needs `/codec_test/song.m4a`). It appends to `/aac_diag.txt` the us spent per setup:
+  `pipe` = both cores at once, `cop_alone` = main core waits, `main_alone` = filter bank on the main core. Job time in pipe vs cop_alone = cost of the
+  cores disturbing each other; cop_alone vs main_alone = is the COP itself slower; wake_* = hand-over cost. Emulator (30 MHz) per frame: parse
+  10.1 ms, job 11.4 ms, period 11.9 ms in pipe; wake-ups ~0.02 ms each (assumed cost, not measured). Remove both files when done.
 
 ## Backlog
 
