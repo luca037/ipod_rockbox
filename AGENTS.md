@@ -267,6 +267,9 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   code in DRAM + second output buffer, see `docs/aac-two-cores-2026-12-18.md`. Emulator checks all passed. Version 1 backup: `/aac.codec.two-core-v1-backup` on the
   iPod and `backups/aac-codec-two-core-v1/`. Next: test_codec folder test with and without DSP, boost off (expect ~165 % both; v1: 156 / ~148 %), listening + skip/seek.
   If >= ~160 %: 24 MHz no-PLL mode. (`exp/aac-diag` is still based on version 1.)
+- 2026-12-20: **version 2 on the iPod, 30 MHz: 182 % realtime, 179 % with DSP** (16.4 / 16.8 M cycles/s; version 1: 156 / ~148 %; one core: 104.5 %), better than
+  the ~165 % predicted (not fully explained). Passes the 160 % criterion: at 24 MHz ~80 % busy incl. overhead. **Next: 24 MHz no-PLL mode**, then a battery run.
+  Owner's listening verdict on version 2 (clicks, seek/skip) not yet given.
 
 ## Backlog
 

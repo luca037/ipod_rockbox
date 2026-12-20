@@ -28,3 +28,17 @@ Same song and plugin as `../test_codec_2026-12-14/`, firmware `1deff32ec1-261215
   bank, 0.6-0.8 M/s with 64 or 32 KB banks. The real bank layout is unknown.
 - Open candidates: the second core runs slower than modelled (`ifilter_bank()`'s own loops and `ff_imdct_calc` are in DRAM, via that core's
   cache), or kernel overhead per frame. To find out: time each core's work per frame on the iPod.
+
+## Version 2 of the decoder, 30 MHz (boost off), same day
+
+`aac.codec` sha256 fc387d24... (`exp/aac-two-cores` 11d988caf: code in DRAM, output overlaps the second core).
+
+| Log | DSP (inferred from order/cost) | Realtime | M cycles per second of audio | Version 1 | One core |
+|---|---|---|---|---|---|
+| 09 | without | **182.45 %** | 16.44 | 156.22 % / 19.20 | 104.50 % / 28.7 |
+| 10 | with | **178.82 %** | 16.77 | ~148 % (calculated) / 20.3 | ~101 % / ~29.8 |
+
+- % realtime x MHz needed = 30.0 MHz at the end of both runs. DSP now costs 0.33 M cycles/s instead of ~1.1 M: the overlap works.
+- Faster than predicted (~165 %, from the variant test). Not fully explained: ~0.7 ms per frame more than expected. A short unnoticed boost can't be excluded
+  (it probably happened once in the variant test), but both runs agree with each other.
+- At 24 MHz: 16.8 + ~2.3 (playback overhead, estimate) = ~19 M, i.e. **~80 % busy** at most.
