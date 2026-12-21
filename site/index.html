@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="alternate icon" href="favicon.png" type="image/png">
-<script>if (matchMedia('(hover: none) and (pointer: coarse)').matches) { location.replace('phone.html'); window.stop(); }</script>   <!-- the page crashes Safari on an iPhone -->
+<script>if (matchMedia('(hover: none) and (pointer: coarse)').matches) { location.replace('phone.html'); document.write('<plaintext hidden>'); }</script>   <!-- the page crashes Safari on an iPhone; plaintext: nothing after it runs (window.stop() would cancel the redirect) -->
 <meta name="description" content="An interactive exploded view of an iPod Video 5.5G running a custom Rockbox build.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>iPod Video 5.5G · exploded</title>
