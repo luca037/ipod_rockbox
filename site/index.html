@@ -1,0 +1,1679 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="description" content="An interactive exploded view of an iPod Video 5.5G running a custom Rockbox build.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iPod Video 5.5G · exploded</title>
+<style>
+  :root {
+    --bg: #121417;
+    --grid: rgba(255,255,255,.035);
+    --ink: #e9e7e3;
+    --muted: #9a9ea6;
+    --line: rgba(255,255,255,.16);
+    --accent: #ffcf5c;
+    --panel: rgba(20,22,26,.86);
+    /* device color (white 5G by default) */
+    --plastic: #f3f3f0;
+    --plastic-2: #dcdcd8;
+    --plastic-edge: #cfcfca;
+    --wheel: #f6f6f3;
+    --wheel-2: #e2e2de;
+    --wheel-ink: #9b9b98;
+  }
+  body.black {
+    --plastic: #2a2b2e;
+    --plastic-2: #141517;
+    --plastic-edge: #0d0e10;
+    --wheel: #1d1e21;
+    --wheel-2: #0f1012;
+    --wheel-ink: #8c8f94;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background:
+      linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 32px 32px,
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 32px 32px,
+      radial-gradient(ellipse at 55% 45%, #1c1f24 0%, var(--bg) 70%);
+    color: var(--ink);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    overflow: hidden;
+    user-select: none;
+  }
+  .mono { font-family: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace; }
+
+  /* ---------- frame + header ---------- */
+  .frame { position: fixed; inset: 14px; border: 1px solid var(--line); pointer-events: none; }
+  header {
+    position: fixed; top: 34px; left: 44px; display: flex; align-items: center; gap: 18px; z-index: 5;
+  }
+  header .logo { width: 34px; height: 54px; }
+  header .sep { width: 1px; height: 46px; background: var(--line); }
+  header h1 { margin: 0; font-weight: 500; letter-spacing: .32em; font-size: 26px; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: 12px; letter-spacing: .08em; }
+
+  /* ---------- 3D stage ---------- */
+  #stage { position: fixed; inset: 0; perspective: 2600px; perspective-origin: 50% 45%; cursor: grab; touch-action: none; }
+  #stage.dragging { cursor: grabbing; }
+  #scene { position: absolute; left: 47%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; }
+  #device { position: absolute; width: 0; height: 0; transform-style: preserve-3d; }
+  #scene { transition: transform .9s cubic-bezier(.2,.7,.2,1), left .9s cubic-bezier(.2,.7,.2,1); }
+  #device.anim, #device.anim .part, #device.anim .rail, #device.anim .sub, #device.anim .box, #device.anim .anc { transition: transform .9s cubic-bezier(.2,.7,.2,1), width .9s cubic-bezier(.2,.7,.2,1); }
+  /* a part fades as one layer: fading its ~100 surfaces one by one was slow. The browser flattens it meanwhile, so keep it short */
+  #device.anim .part { transition: transform .9s cubic-bezier(.2,.7,.2,1), visibility .25s, opacity .25s; }
+  .part { position: absolute; transform-style: preserve-3d; }
+  /* components on the side facing away are not drawn (5x smoother); the dock connector sticks out, so it stays */
+  .mount.away .box:not(.keep) { visibility: hidden; }
+  #device.anim .box { transition: transform .9s cubic-bezier(.2,.7,.2,1), visibility .9s; }
+  .part.gone { visibility: hidden; opacity: 0; }   /* after the fade: the browser skips drawing it */
+  .part .face { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: filter .2s; }
+  body.moving .part .face { filter: none; transition: none; }   /* no glow while parts move: it redraws the artwork */
+  .part .face svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  .part .ring, .part .slab { position: absolute; inset: 0; pointer-events: none; }
+  body:not(.moving) .part:hover .face { filter: brightness(1.08) drop-shadow(0 0 3px rgba(255,207,92,.55)); }
+  body.focus .part:hover .face { filter: none; }
+  .part .sub { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; transition: opacity .5s; }
+  .part .sub svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  .part.gone { pointer-events: none; }
+  .part[data-i="4"] .face, .part[data-i="4"] .mount { pointer-events: none; }   /* the frame: click through its windows */
+  .part[data-i="4"] .face path { pointer-events: auto; }
+  body.closed .part[data-i="1"] { cursor: pointer; }
+  .part .mount { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform-style: preserve-3d; pointer-events: none; }
+  .part .box { position: absolute; transform-style: preserve-3d; }
+  .part .bx { position: absolute; transform-origin: 0 0; pointer-events: auto; }
+  .part:not(.lines) .stem { display: none; }           /* guide lines and undersides only exist while separated; */
+  .part:not(.lifted) .under { visibility: hidden; }    /* they are not animated: ~100 small fades made Separate slow */
+  .part .bx svg { display: block; width: 100%; height: 100%; }
+  .part.gone .bx { pointer-events: none; }
+  body.focus .box:not([data-c="-1"]) .bx { cursor: pointer; }
+  .part .edge { position: absolute; left: 0; top: 0; transform-origin: 0 0; backface-visibility: hidden; }
+  .part .edge svg { display: block; width: 100%; height: 100%; }
+  .part .anc { position: absolute; width: 0; height: 0; }
+  .part .stem { position: absolute; transform-origin: 0 0; background: repeating-linear-gradient(to right, rgba(255,255,255,.6) 0 12px, transparent 12px 24px); }
+  .part.focused.sep:has(.stem) .dims { opacity: 0; }
+  /* dimension lines, drawn in the part's plane; sizes divided by the focus zoom --k */
+  .dims { position: absolute; left: 0; top: 0; width: 300%; height: 300%; transform-origin: 0 0; transform: scale(.33333); pointer-events: none; opacity: 0; transition: opacity .4s; backface-visibility: hidden; }
+  .dims.b { transform: translateX(33.333%) rotateY(180deg) scale(.33333); }
+  body.focus .part.focused .dims { opacity: .8; }
+  .dimv { position: absolute; top: 0; bottom: 0; left: calc(-114px / var(--k, 1)); border-left: calc(3px / var(--k, 1)) solid rgba(233,231,227,.55); }
+  .dimh { position: absolute; left: 0; right: 0; bottom: calc(-102px / var(--k, 1)); border-top: calc(3px / var(--k, 1)) solid rgba(233,231,227,.55); }
+  .dimv::before, .dimv::after { content: ''; position: absolute; left: calc(-21px / var(--k, 1)); width: calc(42px / var(--k, 1)); border-top: calc(3px / var(--k, 1)) solid rgba(233,231,227,.55); }
+  .dimv::before { top: 0; } .dimv::after { bottom: 0; }
+  .dimh::before, .dimh::after { content: ''; position: absolute; top: calc(-21px / var(--k, 1)); height: calc(42px / var(--k, 1)); border-left: calc(3px / var(--k, 1)) solid rgba(233,231,227,.55); }
+  .dimh::before { left: 0; } .dimh::after { right: 0; }
+  .dims span { position: absolute; white-space: nowrap; font: calc(51px / var(--k, 1)) ui-monospace, monospace; letter-spacing: .08em; color: var(--ink);
+    background: var(--bg); padding: 0 calc(18px / var(--k, 1)); }
+  .dimv span { top: 50%; left: 0; transform: translate(-50%, -50%) rotate(-90deg); }
+  .dimh span { left: 50%; top: 0; transform: translate(-50%, -50%); }
+
+  /* ---------- focus mode ---------- */
+  body.focus #info, body.focus #controls, body.focus #nav { opacity: 0; pointer-events: none; }
+  #info, #controls, #nav { transition: opacity .4s; }
+  /* ---------- presentation (tour.js) ---------- */
+  body.tour, body.tour * { cursor: none !important; }
+  body.tour #info, body.tour #controls, body.tour #nav, body.tour #fpanel { opacity: 0 !important; pointer-events: none !important; }
+  #tourCap { position: fixed; left: 48px; bottom: 64px; width: 400px; z-index: 8; pointer-events: none; opacity: 0; transform: translateY(10px); transition: opacity .25s, transform .4s; }
+  #tourCap.on { opacity: 1; transform: none; }
+  body.focus #tourCap { bottom: 40vh; }
+  #tourCap small { display: block; font: 15px ui-monospace, monospace; letter-spacing: .14em; color: var(--accent); }
+  #tourCap b { display: block; font-weight: 500; font-size: 38px; line-height: 1.2; letter-spacing: .02em; margin: 8px 0 10px; }
+  #tourCap p { margin: 0; font-size: 20px; line-height: 1.45; color: #c9cdd4; }
+  #finger { position: fixed; z-index: 8; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; pointer-events: none; opacity: 0;
+    background: rgba(255,190,60,.38); border: 2px solid rgba(214,140,20,.85); transition: opacity .3s, transform .15s; }
+  #finger.on { opacity: 1; } #finger.down { transform: scale(.78); }
+  /* ---------- intro: the iPod is sketched, then fades in and opens ---------- */
+  body.intro #info, body.intro #controls, body.intro #nav { opacity: 0; pointer-events: none; }
+  body.intro #stage { animation: introIn .6s 1.95s both; }
+  body.still #scene, body.still #device, body.still #device * { transition: none !important; }
+  #intro { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; fill: none; stroke: rgba(233,231,227,.8); transition: opacity .6s; }
+  #intro.out { opacity: 0; }
+  #intro .ln { stroke-dasharray: 1; animation: introDraw .8s cubic-bezier(.5,0,.2,1) both; }
+  #intro .tx { stroke: none; fill: var(--ink); font: 14px ui-monospace, monospace; letter-spacing: .08em; text-anchor: middle; animation: introIn .4s both; }
+  #intro .gd { stroke: rgba(233,231,227,.2); }
+  #intro .in { stroke: rgba(255,207,92,.45); }
+  #intro .inner { animation: introIn .5s 2.05s reverse both; }
+  @keyframes introDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes introIn { from { opacity: 0; } to { opacity: 1; } }
+  #fpanel { scrollbar-width: thin; scrollbar-color: #444 transparent; position: fixed; left: 44px; top: 21vh; width: 420px; max-height: 66vh; overflow: auto; z-index: 7;
+    opacity: 0; pointer-events: none; transition: opacity .4s; }
+  body.focus #fpanel { opacity: 1; pointer-events: auto; }
+  #fpanel .fp-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  #fpanel .fp-head span { font-size: 20px; letter-spacing: .12em; }
+  #fpanel .fp-nav { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 10px; }
+  #fpanel .fp-nav h2 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: .04em; text-align: center; flex: 1; }
+  #fpanel .fp-act { display: flex; gap: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+  #fpanel .fp-act button { border: none; padding: 4px 0; font-size: 16px; letter-spacing: .06em; }
+  #fpanel .fp-act button[disabled] { opacity: .3; cursor: default; color: var(--ink); }
+  #fpanel .fp-act button.on { color: var(--accent); }
+  #fpBody { padding: 14px 10px 0; }
+  #fpBody .sub { color: var(--muted); font-size: 13px; margin-bottom: 10px; letter-spacing: .03em; }
+  #fpBody h3 { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); margin: 14px 0 6px; font-weight: 600; }
+  #fpBody ul { margin: 0; padding-left: 18px; } #fpBody li { margin: 3px 0; }
+  #fpBody code { font-size: 12px; color: #cfd3da; background: rgba(255,255,255,.06); padding: 0 4px; }
+  #fpBody .cot { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+  #fpBody .cot b { font-size: 18px; font-weight: 600; }
+  #fpBody .back { color: var(--muted); cursor: pointer; margin-top: 14px; display: inline-block; }
+  #fpBody .back:hover { color: var(--accent); }
+  #coSvg { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }
+  #coLabels { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+  .co { position: absolute; white-space: nowrap; font-size: 19px; letter-spacing: .05em; color: var(--ink); pointer-events: auto; cursor: pointer;
+    padding: 0 2px 6px; transition: color .15s; }
+  .co:hover, .co.on { color: var(--accent); }
+  .co.near { font-size: 13px; padding: 2px 6px; background: rgba(14,16,19,.72); }
+  body.comp .part.focused .dims { opacity: 0; }
+  /* close-up: fade the scene out under the panel and the header */
+  #scrim { position: fixed; inset: 0; z-index: 3; pointer-events: none; opacity: 0; transition: opacity .5s;
+    background: linear-gradient(to right, var(--bg) 470px, transparent 600px), linear-gradient(to bottom, var(--bg) 84px, transparent 130px); }
+  body.comp #scrim { opacity: 1; }
+  #scaleBar { position: fixed; right: 48px; bottom: 44px; z-index: 5; opacity: 0; transition: opacity .4s; pointer-events: none; text-align: center; font: 13px ui-monospace, monospace; background: rgba(14,16,19,.82); padding: 10px 14px 8px; }
+  #scaleBar div { border: 1px solid var(--ink); border-top: none; height: 6px; margin-bottom: 4px; }
+  body.comp #scaleBar { opacity: 1; }
+  .co i { font-style: normal; color: var(--accent); margin: 0 6px; }
+  .rail { position: absolute; height: 0; border-top: 1px dashed rgba(255,255,255,.35); transform-origin: 0 0; pointer-events: none; }
+  .tag {
+    position: absolute; left: 0; top: -30px; white-space: nowrap; pointer-events: none;
+    font: 12px ui-monospace, monospace; color: var(--ink); letter-spacing: .06em;
+    transition: opacity .4s;
+  }
+  .tag b { color: var(--accent); font-weight: 600; margin-right: 6px; }
+
+  /* ---------- panels ---------- */
+  .panel { position: fixed; background: var(--panel); border: 1px solid var(--line); z-index: 6; }
+  #nav { left: 44px; bottom: 44px; width: 430px; }
+  #nav .row { display: flex; border-bottom: 1px solid var(--line); }
+  #nav .count { padding: 14px 20px; border-right: 1px solid var(--line); font-size: 20px; letter-spacing: .1em; }
+  #nav .name { padding: 14px 20px; font-size: 20px; letter-spacing: .04em; flex: 1; text-align: center; }
+  #nav .btns { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; gap: 12px; }
+  button {
+    font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--line);
+    padding: 8px 14px; cursor: pointer; letter-spacing: .05em;
+  }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button.primary { background: var(--ink); color: #111; border-color: var(--ink); font-weight: 600; flex: 1; font-size: 16px; }
+  button.primary:hover { background: var(--accent); border-color: var(--accent); color: #111; }
+  button.primary[disabled] { opacity: .35; cursor: default; background: var(--ink); color: #111; }
+  button.arrow { border: none; font-size: 22px; padding: 4px 10px; }
+  button.on { border-color: var(--accent); color: var(--accent); }
+
+  #info { right: 44px; top: 110px; width: 392px; max-height: calc(100vh - 425px); overflow: auto; padding: 20px 22px; }
+  #info h2 { margin: 0 0 2px; font-weight: 500; font-size: 20px; letter-spacing: .03em; }
+  #info .sub { color: var(--muted); font-size: 12px; margin-bottom: 14px; }
+  #info h3 { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); margin: 16px 0 6px; font-weight: 600; }
+  #info ul { margin: 0; padding-left: 18px; }
+  #info li { margin: 3px 0; }
+  #info code { font-size: 12px; color: #cfd3da; background: rgba(255,255,255,.06); padding: 0 4px; }
+  #info .hint { color: var(--muted); font-size: 12px; margin-top: 14px; }
+
+  #controls { right: 44px; bottom: 44px; padding: 14px 18px; display: flex; flex-direction: column; gap: 12px; width: 392px; }
+  #controls button { padding-left: 11px; padding-right: 11px; }
+  #controls .r { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #controls label { color: var(--muted); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; min-width: 62px; }
+  input[type=range] { flex: 1; accent-color: var(--accent); }
+
+  /* ---------- board view overlay ---------- */
+  #boardView {
+    position: fixed; inset: 0; z-index: 20; display: none;
+    background: #0c0d10;
+  }
+  #boardView.open { display: grid; grid-template-columns: 1fr 420px; }
+  #bvLeft { position: relative; display: flex; align-items: center; justify-content: center; padding: 40px; }
+  #bvSvg { width: min(100%, 78vh * 1.15); max-height: 86vh; }
+  #bvSvg svg { width: 100%; height: auto; display: block; filter: drop-shadow(0 20px 40px rgba(0,0,0,.6)); }
+  #bvRight { border-left: 1px solid var(--line); padding: 34px 28px; overflow: auto; }
+  #bvRight h2 { margin: 0; font-weight: 500; letter-spacing: .04em; }
+  #bvRight .sub { color: var(--muted); font-size: 12px; margin: 4px 0 16px; }
+  #bvRight .r { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+  .hs { padding: 10px 12px; border: 1px solid transparent; border-left: 2px solid var(--line); margin-bottom: 6px; cursor: default; }
+  .hs.hl { border-color: var(--accent); background: rgba(255,207,92,.06); }
+  .hs .t { display: flex; gap: 8px; align-items: baseline; }
+  .hs .n { font: 12px ui-monospace, monospace; color: var(--accent); min-width: 20px; }
+  .hs .nm { font-weight: 600; }
+  .hs .d { color: #c4c7cd; font-size: 13px; margin-top: 3px; }
+  .badge { font: 10px ui-monospace, monospace; letter-spacing: .08em; padding: 1px 6px; border: 1px solid; margin-left: auto; white-space: nowrap; }
+  .badge.read { color: #7ee2a8; }
+  .badge.likely { color: #ffcf5c; }
+  .badge.unknown { color: #9a9ea6; }
+  .hot rect { fill: rgba(255,207,92,.0); stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; transition: fill .15s; }
+  .hot text { fill: #111; font: 700 15px ui-monospace, monospace; }
+  .hot circle { fill: var(--accent); }
+  .hot.hl rect { fill: rgba(255,207,92,.22); stroke-dasharray: none; stroke-width: 3; }
+  #bvClose { position: absolute; top: 24px; left: 28px; }
+  #bvRight .lbl { color: var(--muted); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; margin: -6px 0 6px; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
+
+  /* ---------- phones ---------- */
+  @media (max-width: 900px) and (orientation: portrait) {      /* same test as upright() */
+    .frame { inset: 6px; }
+    header { top: 18px; left: 20px; gap: 12px; }
+    header .logo { width: 22px; height: 35px; } header .sep { height: 32px; }
+    header h1 { font-size: 18px; } header p { font-size: 10px; letter-spacing: 0; }
+    #info, #coSvg, #coLabels, #scrim, #scaleBar, #controls .hint, #nav .row { display: none; }
+    #controls { left: 16px; right: 16px; bottom: 30px; width: auto; padding: 12px; gap: 10px; }
+    #controls .r { flex-wrap: nowrap; gap: 6px; } #controls label { min-width: 50px; font-size: 11px; letter-spacing: .04em; }
+    #controls button { padding: 8px 0; flex: 1 1 auto; white-space: nowrap; letter-spacing: 0; font-size: 13px; }
+    #nav { left: 16px; right: 16px; bottom: 222px; width: auto; }
+    #nav .btns { padding: 6px 10px; }
+    #fpanel { left: 20px; right: 20px; top: 54vh; width: auto; max-height: calc(46vh - 34px); }
+    #tourCap, body.focus #tourCap { left: 24px; right: 24px; width: auto; bottom: 8vh; }
+    #tourCap b { font-size: 28px; } #tourCap p { font-size: 17px; }
+    #boardView.open { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    #bvLeft { padding: 60px 16px 16px; } #bvSvg { max-height: 44vh; }
+    #bvRight { border-left: none; border-top: 1px solid var(--line); padding: 18px; min-height: 0; }
+  }
+  @media (max-height: 560px) and (orientation: landscape) {
+    #info, #controls .hint, #nav .row { display: none; }
+    header, #nav, #controls, #fpanel, #tourCap { zoom: .62; }
+    header { top: 26px; }
+    #fpanel { top: 120px; max-height: calc(100vh / .62 - 160px); }
+    .co { font-size: 13px; }
+  }
+  #fan { position: fixed; left: 0; right: 0; bottom: 5px; margin: 0; text-align: center; font-size: 11px; color: var(--muted); opacity: .75; pointer-events: none; z-index: 3; }
+  body.tour #fan { display: none; }
+</style>
+</head>
+<body>
+<div class="frame"></div>
+
+<header>
+  <svg class="logo" viewBox="0 0 34 54" fill="none" stroke="#e9e7e3" stroke-width="1.6">
+    <rect x="1" y="1" width="32" height="52" rx="5"/>
+    <rect x="5" y="5" width="24" height="18" rx="1"/>
+    <circle cx="17" cy="38" r="10"/><circle cx="17" cy="38" r="3.4"/>
+  </svg>
+  <div class="sep"></div>
+  <div>
+    <h1>POCKET iPOD</h1>
+    <p class="mono">iPod Video 5.5G · logic board 820-1975-A · Rockbox custom 1deff32ec1</p>
+  </div>
+</header>
+
+<div id="stage"><div id="scene"><div id="device" class="anim"></div></div></div>
+
+<p id="fan">Unofficial fan project, not affiliated with Apple, Rockbox or iFlash.</p>
+<div id="info" class="panel"></div>
+
+<div id="scrim"></div>
+<div id="tourCap"></div><div id="finger"></div>
+<div id="scaleBar"><div></div>≈ 5 mm</div>
+<svg id="coSvg"></svg>
+<div id="coLabels"></div>
+<div id="fpanel">
+  <div class="fp-head"><span class="mono" id="fpCount">Part 01 / 08</span><button class="arrow" id="fpClose" title="Back to overview (Esc)">✕</button></div>
+  <div class="fp-nav"><button class="arrow" id="fpPrev">‹</button><h2 id="fpName"></h2><button class="arrow" id="fpNext">›</button></div>
+  <div class="fp-act"><button id="fpFlip">⟲ Flip</button><button id="fpSep">⇕ Separate</button><button id="fpRef">▦ Photos</button></div>
+  <div id="fpBody"></div>
+</div>
+
+<div id="nav" class="panel">
+  <div class="row"><div class="count mono" id="navCount">08 parts</div><div class="name" id="navName">Overview</div></div>
+  <div class="btns">
+    <button class="arrow" id="prev" title="Previous part">‹</button>
+    <button class="primary" id="boardBtn">▶ Explore parts</button>
+    <button class="arrow" id="next" title="Next part">›</button>
+  </div>
+</div>
+
+<div id="controls" class="panel">
+  <div class="r"><label>Explode</label><input type="range" id="explode" min="0" max="1" step="0.01" value="1"></div>
+  <div class="r"><label>View</label>
+    <button data-view="exploded" class="on">Exploded</button>
+    <button data-view="front">Front</button>
+    <button data-view="three">¾</button>
+    <button data-view="back">Back</button>
+  </div>
+  <div class="r"><label>Play</label>
+    <button id="replay" title="Play the intro again">↻ Intro</button>
+    <button id="tour" title="Show every part, then play a song. Esc or a click stops it.">▶ Presentation</button>
+  </div>
+  <div class="r"><label>Color</label>
+    <button data-color="white" class="on">White</button>
+    <button data-color="black">Black</button>
+    <span class="hint" style="color:var(--muted);font-size:12px;margin-left:auto">drag to rotate · scroll to explode · Ctrl+scroll to zoom</span>
+  </div>
+</div>
+
+<div id="boardView">
+  <div id="bvLeft">
+    <button id="bvClose">✕ Close</button>
+    <div id="bvSvg"></div>
+  </div>
+  <div id="bvRight">
+    <h2 id="bvTitle"></h2>
+    <div class="sub mono" id="bvSub"></div>
+    <div class="r" id="bvSides"></div>
+    <div class="lbl">Show</div>
+    <div class="r" id="bvPhotos"></div>
+    <div id="bvList"></div>
+    <div class="note">
+      <b style="color:#7ee2a8">READ</b>: marking or label legible in a reference photo ·
+      <b style="color:#ffcf5c">LIKELY</b>: educated guess from size/position ·
+      <b>UNKNOWN</b>: not identified. Hover a box or a row.
+    </div>
+  </div>
+</div>
+
+<script src="vec/board.js"></script>
+<script src="vec/iflash.js"></script>
+<script src="ipod.js"></script>
+<script>
+/* =====================================================================
+   Geometry: millimetres, scaled to px. iPod 5G: 61.8 x 103.5 mm.
+   ===================================================================== */
+const S = 3.6;
+const DW = 61.8, DH = 103.5;
+const GAP = 106;                  // exploded spacing per layer (px)
+const px = mm => mm * S;
+const HR = 3;                     // faces are laid out HR× larger and scaled down, so focus zoom stays sharp
+
+function rng(seed) {                    // mulberry32
+  return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+const inside = (x, y, r, pad = 0) => x > r[0] - pad && x < r[0] + r[2] + pad && y > r[1] - pad && y < r[1] + r[3] + pad;
+
+/* ---------- shared SVG bits ---------- */
+const DEFS = `
+<linearGradient id="chipG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b2c2f"/><stop offset=".5" stop-color="#151618"/><stop offset="1" stop-color="#0b0b0c"/></linearGradient>
+<linearGradient id="pcbG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#227034"/><stop offset=".6" stop-color="#1b5f2b"/><stop offset="1" stop-color="#174f25"/></linearGradient>
+<radialGradient id="goldG" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#ffe39a"/><stop offset=".45" stop-color="#e0a630"/><stop offset="1" stop-color="#9b6a12"/></radialGradient>
+<linearGradient id="silverG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f5f6"/><stop offset=".35" stop-color="#b9bdc2"/><stop offset=".55" stop-color="#e9ebee"/><stop offset="1" stop-color="#8d9197"/></linearGradient>
+<linearGradient id="edgeMG"><stop offset="0" stop-color="#000"/><stop offset=".05" stop-color="#fff"/><stop offset=".95" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient><mask id="edgeM"><rect x="40" width="538" height="80" fill="url(#edgeMG)"/></mask>
+<linearGradient id="edgeG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c3c7cc"/><stop offset=".3" stop-color="#d5d8dc"/><stop offset="1" stop-color="#878a8e"/></linearGradient>
+<linearGradient id="frameG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d9d9d6"/><stop offset=".3" stop-color="#b3b4b3"/><stop offset=".55" stop-color="#cdcecc"/><stop offset=".8" stop-color="#a6a8a9"/><stop offset="1" stop-color="#c8c9c8"/></linearGradient>
+<linearGradient id="cellG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d3d2d1"/><stop offset=".5" stop-color="#b9b8b8"/><stop offset="1" stop-color="#cfcecd"/></linearGradient>
+<linearGradient id="chromeG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbfbfc"/><stop offset=".18" stop-color="#c4c8cd"/><stop offset=".32" stop-color="#f2f3f5"/><stop offset=".52" stop-color="#9da2a8"/><stop offset=".7" stop-color="#e7e9ec"/><stop offset=".88" stop-color="#a7abb1"/><stop offset="1" stop-color="#dfe1e4"/></linearGradient>
+<linearGradient id="brushG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8f9399"/><stop offset=".5" stop-color="#b3b7bc"/><stop offset="1" stop-color="#8a8e94"/></linearGradient>
+<linearGradient id="plasticG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--plastic)"/><stop offset="1" style="stop-color:var(--plastic-2)"/></linearGradient>
+<radialGradient id="wheelG" cx=".42" cy=".38" r=".75"><stop offset="0" style="stop-color:var(--wheel)"/><stop offset="1" style="stop-color:var(--wheel-2)"/></radialGradient>
+<linearGradient id="glassG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="rgba(255,255,255,.22)"/><stop offset=".35" stop-color="rgba(255,255,255,.04)"/><stop offset=".36" stop-color="rgba(255,255,255,0)"/><stop offset="1" stop-color="rgba(255,255,255,.06)"/></linearGradient>
+<linearGradient id="flexG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#b8661c"/><stop offset=".5" stop-color="#d98a2b"/><stop offset="1" stop-color="#b8661c"/></linearGradient>
+<linearGradient id="holoG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9fb8e8"/><stop offset=".25" stop-color="#e8eefc"/><stop offset=".45" stop-color="#7f9fe0"/><stop offset=".6" stop-color="#f0c8f0"/><stop offset=".8" stop-color="#a8e0d8"/><stop offset="1" stop-color="#6f86c8"/></linearGradient>
+<linearGradient id="lexBlue" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#35b8ff"/><stop offset="1" stop-color="#0b77c9"/></linearGradient>
+<linearGradient id="artG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8a3d"/><stop offset=".55" stop-color="#c2347a"/><stop offset="1" stop-color="#3b2a8f"/></linearGradient>`;
+// Each SVG instance gets its own <defs> with prefixed ids (several SVGs on one page).
+let svgN = 0;
+function svg(vb, body, par = 'none') {
+  const p = 'g' + (svgN++) + '_';
+  const fix = s => s.replace(/id="(\w+)"/g, `id="${p}$1"`).replace(/url\(#(\w+)\)/g, `url(#${p}$1)`);
+  return `<svg viewBox="${vb}" preserveAspectRatio="${par}" xmlns="http://www.w3.org/2000/svg">
+    <defs>${fix(DEFS)}</defs>${fix(body)}</svg>`;
+}
+
+function passives(r, n, box, avoid, scale = 1) {
+  let s = '';
+  const cols = ['#cdb58a', '#bca274', '#2a2a2a', '#3a3a3a', '#d7c39a'];
+  for (let i = 0; i < n; i++) {
+    const x = box[0] + r() * box[2], y = box[1] + r() * box[3];
+    if (avoid.some(a => inside(x, y, a, 6 * scale))) continue;
+    const vert = r() < .5, L = (8 + r() * 8) * scale, T = (4 + r() * 2) * scale;
+    const w = vert ? T : L, h = vert ? L : T, c = cols[Math.floor(r() * cols.length)];
+    s += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="${c}" rx="${scale}"/>`;
+    // silver end caps
+    s += vert
+      ? `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${(2*scale).toFixed(1)}" fill="#c9cdd2"/><rect x="${x.toFixed(1)}" y="${(y+h-2*scale).toFixed(1)}" width="${w.toFixed(1)}" height="${(2*scale).toFixed(1)}" fill="#c9cdd2"/>`
+      : `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(2*scale).toFixed(1)}" height="${h.toFixed(1)}" fill="#c9cdd2"/><rect x="${(x+w-2*scale).toFixed(1)}" y="${y.toFixed(1)}" width="${(2*scale).toFixed(1)}" height="${h.toFixed(1)}" fill="#c9cdd2"/>`;
+  }
+  return s;
+}
+function traces(r, n, box, scale = 1) {
+  let s = '';
+  for (let i = 0; i < n; i++) {
+    let x = box[0] + r() * box[2], y = box[1] + r() * box[3];
+    let d = `M${x.toFixed(0)},${y.toFixed(0)}`;
+    for (let k = 0; k < 3; k++) {
+      const len = (20 + r() * 70) * scale, dir = Math.floor(r() * 8) * Math.PI / 4;
+      x = Math.min(box[0] + box[2], Math.max(box[0], x + Math.cos(dir) * len));
+      y = Math.min(box[1] + box[3], Math.max(box[1], y + Math.sin(dir) * len));
+      d += ` L${x.toFixed(0)},${y.toFixed(0)}`;
+    }
+    s += `<path d="${d}" stroke="rgba(120,200,120,.16)" stroke-width="${(1.2 * scale).toFixed(1)}" fill="none"/>`;
+  }
+  return s;
+}
+function chip(x, y, w, h, lines = [], o = {}) {
+  let s = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${o.rx ?? 3}" fill="url(#chipG)" stroke="#000" stroke-width="1"/>`;
+  if (o.pins) {   // QFN-ish pin dots
+    const n = o.pins;
+    for (let i = 1; i < n; i++) {
+      const t = i / n;
+      s += `<rect x="${x + t*w - 1}" y="${y - 3}" width="2" height="3" fill="#bfc3c8"/><rect x="${x + t*w - 1}" y="${y + h}" width="2" height="3" fill="#bfc3c8"/>`;
+      s += `<rect x="${x - 3}" y="${y + t*h - 1}" width="3" height="2" fill="#bfc3c8"/><rect x="${x + w}" y="${y + t*h - 1}" width="3" height="2" fill="#bfc3c8"/>`;
+    }
+  }
+  s += `<circle cx="${x + 7}" cy="${y + 7}" r="2.2" fill="#2e2f33"/>`;
+  const fs = o.fs || Math.min(w, h) / 7;
+  lines.forEach((t, i) => {
+    s += `<text x="${x + w/2}" y="${y + h/2 + (i - (lines.length - 1)/2) * fs * 1.25 + fs*0.35}" text-anchor="middle" font-family="ui-monospace,monospace" font-size="${fs}" fill="#8a8c90">${t}</text>`;
+  });
+  return s;
+}
+const silk = (x, y, t, fs = 9, rot = 0) =>
+  `<text x="${x}" y="${y}" font-family="ui-monospace,monospace" font-size="${fs}" fill="#e8efe4" opacity=".85" ${rot ? `transform="rotate(${rot} ${x} ${y})"` : ''}>${t}</text>`;
+
+/* =====================================================================
+   Logic board, chip side (seen from the back). viewBox 545 x 485,
+   coordinates traced from ref/back.png (offset -30,-60).
+   ===================================================================== */
+// Sources: ref/back.png (this board), ref/back-labels.png (same 820-1975-A, connector part
+// numbers labelled), ref/back-2005.png (5G board 820-1763-A, sharper chip markings).
+const BACK_HOT = [
+  { r: [27, 260, 95, 92], nm: 'PortalPlayer PP5021C', c: 'read', ref: 'U12',
+    d: 'The SoC: 2× ARM7TDMI, 30 MHz normal / 80 MHz boost, core at a fixed 1.2 V. Marking "PP5021C-TDF" on the labelled photo. AAC-LC 128k needs ~28.6 M cycles per second of audio, so at 30 MHz it is awake ~97 % of the time. Race-to-idle (always 80 MHz) cost ~25 % battery.' },
+  { r: [160, 75, 115, 105], nm: 'Broadcom BCM2722', c: 'read', ref: 'U8',
+    d: 'Video processor (Broadcom logo + "BCM2722" on the 2005 board). On the 5G it owns the LCD: Rockbox hands it the framebuffer (lcd-video.c) and puts it to sleep after the backlight (HAVE_LCD_SLEEP).' },
+  { r: [160, 208, 120, 107], nm: 'SDRAM', c: 'read', ref: 'U17',
+    d: 'Main memory, 64 MB: Samsung K4M51163PC, 512 Mbit mobile SDRAM (marking read on this board, 2006 week 37). Rockbox: --ram=64.' },
+  { r: [410, 261, 60, 63], nm: 'Philips/NXP PCF50607', c: 'read', ref: 'U10',
+    d: 'Power management unit: charging, regulators, RTC. Both photos read PCF50607, while Rockbox calls it a PCF50605 (CONFIG_RTC RTC_PCF50605, driver firmware/drivers/pcf50605.c): same family. Its DCDC1 gives the fixed 1.2 V core voltage, so no DVFS.' },
+  { r: [431, 352, 51, 53], nm: 'TEA1211 DC-DC (probably)', c: 'likely', ref: 'U6',
+    d: 'Philips/NXP logo and marking "T1211" on both photos: most likely a TEA1211 DC-DC converter, next to inductor L17. A switching regulator, not something Rockbox controls.' },
+  { r: [210, 350, 115, 35], nm: 'Drive connector', c: 'read', ref: 'J4',
+    d: 'Hirose FH26W-35S-0.3SHW (labelled photo). The iFlash ribbon plugs in here. The DD10/DD11 bit flips of 2026-12-07 ended after reseating this cable: ~8.5 GiB tested since, zero flips.' },
+  { r: [290, 130, 130, 45], nm: 'LCD connector', c: 'read', ref: '',
+    d: 'Kyocera 0462936350058 (labelled photo). Flex to the LCD, right next to the BCM2722 that drives it.' },
+  { r: [490, 25, 45, 35], nm: 'Click wheel connector', c: 'read', ref: 'J5',
+    d: 'Kyocera 0462936130058 (labelled photo). Wheel and buttons, read by button-clickwheel.c. Hold ⏮+⏭ = custom key lock.' },
+  { r: [62, 28, 22, 48], nm: 'Headphone / hold switch', c: 'read', ref: 'J1V',
+    d: 'Hirose FH26W-13S-0.3SHW (labelled photo). Flex to the headphone jack and the hold switch. On this iPod the hold line (GPIOA bit 5) always reads "unlocked" since a drop: the fault is in that flex or the switch. Hence IPOD_NO_HOLD_SWITCH and the software lock.' },
+  { r: [477, 418, 60, 27], nm: 'Battery connector', c: 'read', ref: 'J6',
+    d: 'Battery connector (labelled photo). In the other 5.5G photo it is gone: only pads and the outline are left, as if the battery wires had been soldered on directly.' },
+  { r: [160, 420, 220, 65], nm: '30-pin dock connector', c: 'read', ref: 'J7',
+    d: 'USB, charging, line-out and serial. Rockbox USB mode works well on a CPU-controller port of the PC. "Line Out" is on by default and costs ~0.5 mA.' },
+  { r: [33, 225, 37, 25], nm: 'Crystal', c: 'likely', ref: 'Y3', d: 'Clock reference. The PLL (120 MHz ÷ 4 = 30 MHz normal, 160 ÷ 2 = 80 MHz boost) starts from a crystal.' },
+  { r: [130, 115, 23, 28], nm: 'Crystal', c: 'likely', ref: 'Y4', d: 'Second clock reference, next to the BCM2722.' },
+];
+// Raised components: r = footprint in the drawing's units, h = height in px (3.6 px = 1 mm; heights are
+// estimates), col = side colour, body = top view, hot = index in the hotspot list. The flat drawing is
+// base + every body; in 3D each one becomes a box (or a stack of outlines) standing on the base.
+const BACK_COMPS = [
+  { lift: 52, pad: 'bga', hot: 1, r: [160, 75, 115, 105], h: 4, col: '#26272a', body: () => chip(160, 75, 115, 105, ['BROADCOM', 'BCM2722'], { fs: 12 }) },
+  { lift: 52, pad: 'bga', hot: 2, r: [160, 208, 120, 107], h: 4, col: '#26272a', body: () => chip(160, 208, 120, 107, ['SEC 637 BC75', 'K4M51163PC'], { fs: 13 }) },
+  { lift: 52, pad: 'bga', hot: 0, r: [27, 260, 95, 92], h: 4, col: '#26272a', body: () => chip(27, 260, 95, 92, ['PP5021C-TDF', 'L9A0833', 'TAIWAN'], { fs: 10 }) },
+  { lift: 40, pad: 'qfn', hot: 3, r: [410, 261, 60, 63], h: 3, col: '#26272a', pins: 12, body: () => chip(410, 261, 60, 63, ['PCF50607'], { fs: 8 }) },
+  { lift: 40, pad: 'qfn', hot: 4, r: [431, 352, 51, 53], h: 3, col: '#26272a', pins: 10, body: () => chip(431, 352, 51, 53, ['T1211'], { fs: 8 }) },
+  { lift: 24, pad: 'row', hot: 9, r: [484, 423, 46, 17], h: 6, col: '#cfcabd', body: () => {
+    let b = `<rect x="484" y="423" width="46" height="17" fill="#e8e4da"/><rect x="489" y="427" width="36" height="9" fill="#cfc8b6"/>`;
+    for (let i = 0; i < 4; i++) b += `<rect x="${493 + i * 8}" y="428" width="3" height="7" fill="#c9a24a"/>`;
+    return b; } },
+  // inductors (round, dark)
+  ...[[335, 228], [470, 218], [515, 220], [335, 268], [80, 432], [435, 432]].map(([x, y]) => ({ r: [x - 16, y - 16, 32, 32], h: 6, col: '#2b2b2e', round: true,
+    body: () => `<circle cx="${x}" cy="${y}" r="15" fill="#1c1c1e" stroke="#555" stroke-width="2"/><circle cx="${x}" cy="${y}" r="6" fill="#2a2a2c"/>` })),
+  // big orange capacitors
+  ...[32, 70].map(x => ({ r: [x, 118, 26, 32], h: 6, col: '#b9492a',
+    body: () => `<rect x="${x}" y="118" width="26" height="32" fill="#c9cdd2"/><rect x="${x}" y="126" width="26" height="16" fill="#e2552a"/>` })),
+  // tantalum capacitors
+  ...[272, 308].map(y => ({ r: [485, y, 34, 26], h: 6, col: '#2b2b2d',
+    body: () => `<rect x="485" y="${y}" width="34" height="26" fill="#1a1a1a"/><text x="502" y="${y + 17}" text-anchor="middle" font-size="10" fill="#ccc" font-family="monospace">S7 iV</text>` })),
+  { lift: 18, pad: 'two', hot: 12, r: [130, 115, 23, 28], h: 3, col: '#b9b09a', body: () => `<rect x="131" y="116" width="21" height="26" fill="#d9d3c4" stroke="#b9a777" stroke-width="2"/>` },
+  { lift: 18, pad: 'two', hot: 11, r: [33, 225, 37, 25], h: 3, col: '#b9b09a', body: () => `<rect x="34" y="226" width="35" height="23" fill="#d9d3c4" stroke="#b9a777" stroke-width="2"/>` },
+  { lift: 28, pad: 'row', hot: 6, r: [290, 130, 130, 45], h: 4, col: '#cbc6ba', body: () => {
+    let b = `<rect x="290" y="130" width="130" height="45" fill="#e8e4da"/><rect x="296" y="146" width="118" height="22" fill="#cfc8b6"/>`;
+    for (let i = 0; i < 26; i++) b += `<rect x="${298 + i * 4.5}" y="150" width="2" height="14" fill="#c9a24a"/>`;
+    return b; } },
+  { lift: 28, pad: 'row', hot: 5, r: [210, 350, 115, 35], h: 4, col: '#3a2f2b', body: () => {
+    let b = `<rect x="210" y="350" width="115" height="35" fill="#2a2321"/><rect x="214" y="356" width="107" height="14" fill="#8a5a24"/>`;
+    for (let i = 0; i < 30; i++) b += `<rect x="${216 + i * 3.5}" y="358" width="1.6" height="10" fill="#e3b956"/>`;
+    return b; } },
+  { lift: 24, pad: 'row', hot: 7, r: [490, 25, 45, 35], h: 4, col: '#cbc6ba', body: () => `<rect x="490" y="25" width="45" height="35" fill="#e8e4da"/><rect x="495" y="31" width="35" height="22" fill="#2a2a2a"/>` },
+  { lift: 24, pad: 'col', hot: 8, r: [62, 28, 22, 48], h: 4, col: '#cbc6ba', body: () => `<rect x="62" y="28" width="22" height="48" fill="#e8e4da"/><rect x="66" y="32" width="14" height="40" fill="#2a2a2a"/>` },
+  { lift: 34, pad: 'row', hot: 10, r: [160, 420, 220, 65], h: 11, col: '#a9adb3', mouth: true, body: () => {
+    let b = `<rect x="160" y="420" width="220" height="65" fill="url(#silverG)" stroke="#777" stroke-width="1.5"/>`;
+    b += `<rect x="172" y="436" width="196" height="30" rx="3" fill="#2b2b2d"/>`;
+    for (let i = 0; i < 30; i++) b += `<rect x="${178 + i * 6.3}" y="441" width="3" height="20" fill="#c9a24a"/>`;
+    return b + `<rect x="166" y="452" width="12" height="22" fill="#555"/><rect x="362" y="452" width="12" height="22" fill="#555"/>`; } },
+  // yellow sticker, stuck over the LCD connector
+  { lift: 40, r: [343, 103, 69, 61], h: 4.4, flat: true, body: () => {
+    let b = `<g transform="rotate(-3 380 135)"><rect x="345" y="105" width="65" height="55" fill="#f4e21c"/><rect x="380" y="116" width="26" height="26" fill="#222"/>`;
+    for (let i = 0; i < 40; i++) { const rr = rng(i + 3)(); b += `<rect x="${381 + (i % 6) * 4}" y="${117 + Math.floor(i / 6) * 4}" width="3" height="3" fill="${rr > .5 ? '#f4e21c' : '#222'}"/>`; }
+    return b + `<text x="350" y="150" font-size="9" font-family="monospace" fill="#222" transform="rotate(-90 352 150)">F0590</text></g>`; } },
+];
+const flat = (base, comps) => base + comps.map(c => c.body()).join('');
+// what stays on the board under a raised component: a soft shadow, plus the pins of the QFN chips
+// Solder pads seen when a component is lifted. Patterns are generic for the package type, not traced.
+function pads({ r: [x, y, w, h], pad }, k) {
+  const gold = '#d8b25a', out = [];
+  const box = (a, b, c, d) => out.push(`M${a.toFixed(1)},${b.toFixed(1)} h${c.toFixed(1)} v${d.toFixed(1)} h${(-c).toFixed(1)} Z`);
+  if (pad === 'bga') {
+    const p = 7.5 * k, nx = Math.floor((w - 8 * k) / p), ny = Math.floor((h - 8 * k) / p), x0 = x + (w - (nx - 1) * p) / 2, y0 = y + (h - (ny - 1) * p) / 2;
+    let d = '';
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const ring = Math.min(i, j, nx - 1 - i, ny - 1 - j);
+      if (ring < 3 || ring > 4) d += `M${(x0 + i * p).toFixed(1)},${(y0 + j * p).toFixed(1)} h.01 `;
+    }
+    return `<path d="${d}" stroke="${gold}" stroke-width="${3.6 * k}" stroke-linecap="round"/>`;
+  }
+  if (pad === 'qfn') {
+    box(x + w * .24, y + h * .24, w * .52, h * .52);
+    const n = 10;
+    for (let i = 1; i < n; i++) { const t = i / n, a = 2.2 * k, l = 6 * k;
+      box(x + t * w - a / 2, y, a, l); box(x + t * w - a / 2, y + h - l, a, l); box(x, y + t * h - a / 2, l, a); box(x + w - l, y + t * h - a / 2, l, a); }
+  }
+  if (pad === 'row') { const n = Math.max(4, Math.round(w / (5 * k)));
+    for (let i = 0; i < n; i++) box(x + (i + .25) * w / n, y + 1.5 * k, w / n * .5, 7 * k);
+    box(x + 1 * k, y + h - 8 * k, 7 * k, 7 * k); box(x + w - 8 * k, y + h - 8 * k, 7 * k, 7 * k); }
+  if (pad === 'col') { const n = 10; for (let i = 0; i < n; i++) box(x + 1.5 * k, y + (i + .25) * h / n, 7 * k, h / n * .5); }
+  if (pad === 'two') { box(x + w * .06, y + h * .12, w * .24, h * .76); box(x + w * .7, y + h * .12, w * .24, h * .76); }
+  return `<path d="${out.join('')}" fill="${gold}"/>`;
+}
+const feet = (comps, k) => comps.filter(c => !c.flat && !c.noFoot).map(({ r: [x, y, w, h], pins, round }) =>
+  `<rect x="${x - 1.5 * k}" y="${y - 1.5 * k}" width="${w + 3 * k}" height="${h + 3 * k}" rx="${round ? w / 2 : 2 * k}" fill="#000" opacity=".38"/>` +
+  (pins ? Array.from({ length: pins - 1 }, (_, i) => { const t = (i + 1) / pins;
+    return `<path d="M${x + t * w},${y - 3 * k} v${3 * k} M${x + t * w},${y + h} v${3 * k} M${x - 3 * k},${y + t * h} h${3 * k} M${x + w},${y + t * h} h${3 * k}" stroke="#bfc3c8" stroke-width="${2 * k}"/>`; }).join('') : '')).join('') + comps.filter(c => c.pad).map(c => pads(c, k)).join('');
+function boardBackBase() {
+  let b = `<path d="M10,30 Q10,20 20,20 L195,20 C207,20 205,2 225,2 L305,2 C325,2 323,20 335,20 L525,20 Q535,20 535,30 L535,470 Q535,480 525,480 L20,480 Q10,480 10,470 Z" fill="url(#pcbG)" stroke="#0f3b19" stroke-width="2"/>`;
+  // traced from the photo of a 2005 board with the same layout (vec/board.js)
+  b += VEC.boardBack || '';
+  // mounting holes
+  for (const [x, y] of [[145, 33], [400, 33], [20, 450], [525, 450]]) b += `<circle cx="${x}" cy="${y}" r="5" fill="#0d2614" stroke="#d6c17a" stroke-width="2"/>`;
+  // battery connector J6 silkscreen corners
+  b += `<path d="M477,424 v-6 h8 M529,418 h8 v6 M477,439 v6 h8 M537,439 v6 h-8" stroke="#e8efe4" stroke-opacity=".7" fill="none"/>`;
+  b += silk(212, 30, '94V-0 8838 14', 9) + silk(205, 48, '820-1975-A  ©2006', 13);
+  b += silk(240, 72, 'U8', 9) + silk(285, 325, 'U17', 9) + silk(120, 370, 'U12', 9) + silk(398, 258, 'U10', 9, -90) + silk(420, 412, 'U6', 9);
+  b += silk(240, 345, 'J4', 9) + silk(260, 415, 'J7', 9) + silk(500, 70, 'J5', 9) + silk(156, 112, 'Y4', 8, -90) + silk(40, 220, 'Y3', 8) + silk(56, 72, 'J1V', 8, -90) + silk(505, 455, 'J6', 8);
+  return b;
+}
+
+/* =====================================================================
+   Logic board, button side (faces the click wheel). viewBox 1024 x 878,
+   traced from ref/front.png.
+   ===================================================================== */
+const boardBackBody = () => flat(boardBackBase(), BACK_COMPS);
+const FRONT_HOT = [
+  { r: [455, 35, 120, 120], nm: 'MENU switch', c: 'read', ref: 'S101',
+    d: 'Tact switch under the MENU label of the wheel. Menu+Select held = hardware reset; hold Menu = quick screen.' },
+  { r: [200, 295, 120, 120], nm: '⏮ switch', c: 'read', ref: 'S102',
+    d: 'Previous / Left. Together with ⏭ held: the custom software key lock (patch 0006), because the real hold switch is broken.' },
+  { r: [710, 295, 120, 120], nm: '⏭ switch', c: 'read', ref: 'S103',
+    d: 'Next / Right. Hold ⏮+⏭ to lock or unlock; locking also turns the backlight off (patch 0008).' },
+  { r: [455, 555, 120, 120], nm: '▶❚❚ switch', c: 'read', ref: 'S104',
+    d: 'Play/Pause. Hold = stop. Select+Play at boot = disk mode.' },
+  { r: [450, 295, 120, 120], nm: 'Select switch', c: 'read', ref: '',
+    d: 'Centre button. The touch ring itself is a separate capacitive sensor on the wheel, read by firmware/target/arm/ipod/button-clickwheel.c.' },
+  { r: [335, 185, 355, 360], a: [645, 357], z: 2, lift: 67, dy: -14, nm: 'Metal plate', c: 'unknown', ref: '',
+    d: 'Stamped metal plate around the centre switch, with a tab to the board edge. Function not confirmed (shield / support for the wheel).' },
+  { r: [88, 75, 82, 82], nm: 'Linear LTC4066', c: 'read', ref: 'U2',
+    d: 'USB power manager + Li-ion charger (Linear logo, "4066" marking). Charges the ~3000 mAh replacement battery from USB.' },
+  { r: [885, 230, 95, 95], nm: 'Wolfson WM8758', c: 'read', ref: 'U5',
+    d: 'The audio codec: DAC, headphone amp, line out ("WM8758BG" on the sharp photo). Rockbox: HAVE_WM8758, driver firmware/drivers/audio/wm8758.c. Every bit of music ends up here; "Line Out" left on costs ~0.5 mA.' },
+  { r: [810, 640, 110, 100], nm: 'SST 39WF800A flash', c: 'read', ref: 'U1',
+    d: '8 Mbit = 1 MB NOR flash ("SST39WF800A"), matching FLASH_SIZE 0x100000 in Rockbox\'s ipodvideo.h. It holds Apple\'s boot code, which loads the bootloader from the firmware partition on the iFlash. Rockbox never needs to touch it.' },
+  { r: [840, 760, 75, 70], nm: 'Unidentified', c: 'unknown', ref: 'U7', d: 'Marking not legible in the photos.' },
+  { r: [22, 308, 56, 58], nm: 'Inductor 22 µH', c: 'likely', ref: '', d: 'Marking "220" = 22 µH. Part of a switching regulator.' },
+];
+const FRONT_OUT = 'M14,50 Q14,36 28,36 L395,36 C417,36 413,6 451,6 L601,6 C639,6 635,36 658,36 L998,36 Q1012,36 1012,50 L1012,850 Q1012,866 996,866 L28,866 Q14,866 14,850 Z';
+const FRONT_COMPS = [
+  { lift: 24, pad: 'two', hot: 10, r: [22, 308, 56, 58], h: 6, col: '#2b2b2e', body: () => `<rect x="22" y="308" width="56" height="58" fill="#141416"/><rect x="24" y="310" width="52" height="54" rx="12" fill="#222225" stroke="#555" stroke-width="2"/><text x="50" y="344" text-anchor="middle" font-size="18" fill="#ddd" font-family="monospace">220</text>` },
+  { lift: 40, pad: 'qfn', hot: 6, r: [88, 75, 82, 82], h: 3, col: '#26272a', pins: 8, body: () => chip(88, 75, 82, 82, ['LT', '4066'], { fs: 16 }) },
+  { lift: 40, pad: 'qfn', hot: 7, r: [885, 230, 95, 95], h: 3, col: '#26272a', pins: 10, body: () => chip(885, 230, 95, 95, ['WM8758BG'], { fs: 14 }) },
+  { lift: 44, pad: 'bga', hot: 8, r: [810, 640, 110, 100], h: 4, col: '#26272a', body: () => chip(810, 640, 110, 100, ['SST', '39WF800A'], { fs: 14 }) + `<circle cx="830" cy="718" r="11" fill="#d9dce2"/>` },
+  { lift: 32, pad: 'qfn', hot: 9, r: [840, 760, 75, 70], h: 3, col: '#26272a', body: () => chip(840, 760, 75, 70) },
+  // tact switches: metal frame + gold dome (hot: index in FRONT_HOT)
+  ...[[515, 95, 0], [260, 355, 1], [770, 355, 2], [515, 615, 3], [510, 355, 4]].flatMap(([x, y, hot]) => [
+    { lift: 24, pad: 'two', hot, r: [x - 60, y - 60, 120, 120], h: 3, col: '#a4a8ae', body: () =>
+      `<rect x="${x - 60}" y="${y - 60}" width="120" height="120" fill="#cfd2d6" stroke="#8d9197" stroke-width="2"/>` +
+      [[-50, -50], [50, -50], [-50, 50], [50, 50]].map(([dx, dy]) => `<circle cx="${x + dx}" cy="${y + dy}" r="7" fill="#9da1a6"/>`).join('') },
+    { lift: 24, hot, r: [x - 48, y - 48, 96, 96], z: 3.15, h: 1.9, col: '#9b6a12', round: true, noFoot: true, body: () =>
+      `<circle cx="${x}" cy="${y}" r="47" fill="url(#goldG)" stroke="#8a5d10" stroke-width="2"/><circle cx="${x}" cy="${y}" r="30" fill="#141414"/><circle cx="${x - 8}" cy="${y - 9}" r="7" fill="rgba(255,255,255,.12)"/>` }]),
+];
+function boardFrontBase() {
+  let b = `<path d="${FRONT_OUT}" fill="url(#pcbG)" stroke="#0f3b19" stroke-width="3"/>`;
+  // traced from the photo: copper, every small part, silkscreen (vec/board.js)
+  b += `<clipPath id="frontClip"><path d="${FRONT_OUT}"/></clipPath><g clip-path="url(#frontClip)">${VEC.boardFront || ''}</g>`;
+  b += `<rect x="378" y="548" width="38" height="38" fill="#b5822a"/><circle cx="397" cy="567" r="8" fill="#f2efe6"/>`;
+  // shadow of the metal plate, which is a separate layer (boardPlateBody)
+  return b + `<circle cx="512" cy="370" r="182" fill="rgba(0,0,0,.18)"/>`;
+}
+const boardFrontBody = () => flat(boardFrontBase(), FRONT_COMPS);
+function boardPlateBody() {
+  let b = `<path d="M372,0 L452,0 L448,205 L372,225 Z" fill="url(#silverG)" stroke="#8d9197" stroke-width="2"/>`;
+  b += `<path fill-rule="evenodd" d="M512,190 a180,180 0 1,0 0.1,0 Z M437,282 h150 a14,14 0 0 1 14,14 v122 a14,14 0 0 1 -14,14 h-150 a14,14 0 0 1 -14,-14 v-122 a14,14 0 0 1 14,-14 Z" fill="url(#silverG)" stroke="#8d9197" stroke-width="3"/>`;
+  b += `<path d="M380,260 A170,170 0 0 1 640,250" stroke="rgba(255,255,255,.55)" stroke-width="6" fill="none" stroke-linecap="round"/>`;
+  return b;
+}
+function hotspots(list, k = 1) {
+  return list.map((h, i) => {
+    const [x, y, w, hh] = h.r;
+    return `<g class="hot" data-i="${i}" style="pointer-events:all"><rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${4*k}" style="stroke-width:${2*k}"/>
+      <circle cx="${x}" cy="${y}" r="${11*k}"/><text x="${x}" y="${y + 5*k}" text-anchor="middle" style="font-size:${14*k}px">${i + 1}</text></g>`;
+  }).join('');
+}
+
+// Photo-real textures (tex/*.webp), each warped/cropped into the same viewBox as its drawing,
+// so the hotspots line up on both. See tex/README.md for how they were made.
+const texImg = (w, h, href) => `<image href="${href}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none"/>`;
+const TEX = {
+  boardBack: null,
+  boardFront: null,
+  iflashFront: texImg(660, 860, 'tex/iflash-front.webp'),
+  iflashBack: texImg(660, 860, 'tex/iflash-back.webp'),
+};
+const boardBackSVG = () => svg('0 0 545 485', boardBackBase() + feet(BACK_COMPS, 1));
+const boardFrontSVG = () => svg('0 0 1024 878', boardFrontBase() + feet(FRONT_COMPS, 1.9));
+const iflashFrontSVG = () => svg('0 0 660 860', iflashFrontBase() + feet(IFLASH_COMPS, 1.2));
+const iflashBackSVG = () => svg('0 0 660 860', iflashBackBody());
+
+function fixIds(s, p) { return s.replace(/url\(#(\w+)\)/g, `url(#${p}$1)`); }
+
+/* =====================================================================
+   Part artwork
+   ===================================================================== */
+// Front shell: outer rounded rect minus window and wheel hole.
+const WIN = { x: 5.5, y: 7, w: 50.8, h: 38 };
+const WHEEL = { cx: 30.9, cy: 75, r: 20.5 };
+function frontShellSVG() {
+  const W = DW * 10, H = DH * 10, rr = 60;
+  const outer = `M${rr},0 H${W - rr} A${rr},${rr} 0 0 1 ${W},${rr} V${H - rr} A${rr},${rr} 0 0 1 ${W - rr},${H} H${rr} A${rr},${rr} 0 0 1 0,${H - rr} V${rr} A${rr},${rr} 0 0 1 ${rr},0 Z`;
+  const wx = WIN.x * 10, wy = WIN.y * 10, ww = WIN.w * 10, wh = WIN.h * 10;
+  const win = `M${wx + 8},${wy} H${wx + ww - 8} Q${wx + ww},${wy} ${wx + ww},${wy + 8} V${wy + wh - 8} Q${wx + ww},${wy + wh} ${wx + ww - 8},${wy + wh} H${wx + 8} Q${wx},${wy + wh} ${wx},${wy + wh - 8} V${wy + 8} Q${wx},${wy} ${wx + 8},${wy} Z`;
+  const cx = WHEEL.cx * 10, cy = WHEEL.cy * 10, r = WHEEL.r * 10 - 3;
+  const hole = `M${cx - r},${cy} a${r},${r} 0 1,0 ${2 * r},0 a${r},${r} 0 1,0 ${-2 * r},0 Z`;
+  let b = `<path fill-rule="evenodd" d="${outer} ${win} ${hole}" fill="url(#plasticG)" stroke="rgba(0,0,0,.25)" stroke-width="2"/>`;
+  // glass over the whole face (the 5G front is one clear acrylic sheet)
+  b += `<path d="${win}" fill="rgba(160,180,200,.08)"/>`;
+  b += `<path d="${outer}" fill="url(#glassG)" opacity=".8" pointer-events="none"/>`;
+  b += `<path d="${win}" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="3"/>`;
+  return svg(`0 0 ${W} ${H}`, b);
+}
+function wheelSVG() {
+  let b = `<circle cx="205" cy="205" r="203" fill="url(#wheelG)" stroke="rgba(0,0,0,.18)" stroke-width="2"/>`;
+  b += `<circle cx="205" cy="205" r="72" fill="rgba(0,0,0,.12)"/>`;
+  b += `<g class="wb" data-b="menu"><rect x="140" y="20" width="130" height="80" fill="transparent"/><text x="205" y="68" text-anchor="middle" font-size="30" font-weight="700" letter-spacing="2" style="fill:var(--wheel-ink)" font-family="Helvetica,Arial,sans-serif">MENU</text></g>`;
+  b += `<g class="wb" data-b="prev"><rect x="15" y="165" width="90" height="80" fill="transparent"/><path d="M42,190 v30 h5 v-30 Z M80,190 l-16,15 l16,15 Z M64,190 l-16,15 l16,15 Z" style="fill:var(--wheel-ink)"/></g>`;
+  b += `<g class="wb" data-b="next"><rect x="305" y="165" width="90" height="80" fill="transparent"/><path d="M368,190 v30 h-5 v-30 Z M330,190 l16,15 l-16,15 Z M346,190 l16,15 l-16,15 Z" style="fill:var(--wheel-ink)"/></g>`;
+  b += `<g class="wb" data-b="play"><rect x="150" y="305" width="110" height="80" fill="transparent"/><path d="M180,330 l22,14 l-22,14 Z M210,330 h6 v28 h-6 Z M222,330 h6 v28 h-6 Z" style="fill:var(--wheel-ink)"/></g>`;
+  b += `<g class="wb" data-b="select"><circle cx="205" cy="205" r="66" fill="url(#wheelG)" stroke="rgba(0,0,0,.2)" stroke-width="2"/></g>`;
+  return svg('0 0 410 410', b);
+}
+function lcdSVG() {
+  const pre = 'g' + svgN + '_';
+  // module 56 x 46 mm; window offset (2.6, 3.0) mm
+  let b = `<rect x="0" y="0" width="560" height="460" rx="8" fill="#9aa0a6" stroke="#6d7277" stroke-width="3"/>`;
+  b += `<rect x="12" y="14" width="536" height="410" rx="4" fill="#111"/>`;
+  b += `<rect x="230" y="440" width="100" height="40" fill="url(#flexG)"/>`;
+  for (let i = 0; i < 18; i++) b += `<rect x="${236 + i * 5}" y="448" width="2" height="30" fill="#f1c26a"/>`;
+  b += `<svg x="26" y="30" width="508" height="380" viewBox="0 0 320 240" preserveAspectRatio="none" class="lcdScreen" data-p="${pre}"></svg>`;
+  b += `<rect x="26" y="30" width="508" height="380" fill="url(#glassG)" opacity=".5" pointer-events="none"/>`;
+  return svg('0 0 560 460', b);
+}
+/* =====================================================================
+   iFlash-Solo v1 (drawn from the owner's photos, tex/iflash-*.webp).
+   viewBox 660 x 860 ≈ 54 x 70 mm.
+   ===================================================================== */
+const IF_OUTLINE = 'M25,5 L392,5 Q400,6 406,13 L633,290 Q636,295 636,303 L636,358 Q636,369 625,369 L592,370 Q582,371 582,381 L582,458 Q583,468 593,470 L632,473 Q647,476 648,490 L650,738 Q649,756 634,757 L540,769 Q525,771 516,776 L494,790 Q489,794 489,800 L489,850 L445,850 L440,800 Q439,795 433,795 L226,795 Q219,795 218,800 L215,850 L157,850 L157,797 Q156,776 142,773 L30,757 Q9,755 8,737 L8,474 Q28,472 32,463 Q34,460 34,455 L34,384 Q32,366 18,366 L18,120 Q8,118 8,110 L8,22 Q8,5 25,5 Z';
+const IFLASH_FRONT_HOT = [
+  { r: [38, 360, 324, 332], nm: 'SD card slot', c: 'read', ref: '',
+    d: 'Full-size SD slot under a metal cover. Card: Lexar 800x PRO SDXC UHS-I 64 GB. The adapter presents it to the iPod as a single ATA disk of 60350 MB.' },
+  { r: [397, 430, 243, 276], nm: 'Controller (under epoxy)', c: 'unknown', ref: '',
+    d: 'The SD-to-ATA bridge is potted in black epoxy (glob top), so its marking is hidden. It reports "iFlash-Platform iPod Adapters", firmware iFlash85, UDMA 0–5, CFA, and no ATA power management. Rockbox runs it at UDMA 2 and, since it is detected as an SSD, writes use DMA too. Rockbox still cuts its power when idle: powered only 0.26 % of playback time.' },
+  { r: [206, 733, 276, 58], nm: 'ZIF connector', c: 'read', ref: '',
+    d: 'Takes the drive ribbon, which goes to J4 on the logic board. Reseating this cable on 2026-12-08 ended the DD10/DD11 bit flips.' },
+  { r: [72, 28, 183, 182], nm: 'Hologram sticker', c: 'read', ref: '', d: 'Authenticity sticker.' },
+  { r: [385, 312, 180, 98], nm: 'iFlash-Solo v1', c: 'read', ref: '',
+    d: 'The single-SD model ("iFlash-SOLO v1" and "©2024 Tarkan Akdam" on the left edge). Its outline follows the bay of the original 1.8" hard drive.' },
+  { r: [466, 230, 36, 80], nm: 'Hole and gold pad', c: 'unknown', ref: '', d: 'Purpose unknown.' },
+];
+const IFLASH_BACK_HOT = [
+  { r: [300, 367, 290, 237], nm: 'Serial sticker', c: 'read', ref: '', d: 'Hologram with the serial number and a QR code.' },
+  { r: [250, 80, 370, 142], nm: 'Disclaimer', c: 'read', ref: '', d: 'Silkscreen: no liability for damage or injury from installing it.' },
+  { r: [50, 440, 250, 330], nm: 'Traces', c: 'read', ref: '', d: 'Only traces and vias on this side, under the black solder mask. Drawn from a photo of this board.' },
+];
+// drawn from the owner's photo (tex/iflash-front.webp)
+const GLOB = 'M399,512 Q404,484 427,480 L466,477 Q490,470 499,460 L521,435 Q543,424 563,438 L574,460 Q588,474 610,477 Q634,484 637,512 Q638,540 626,560 Q636,574 635,592 V664 Q632,696 612,700 Q560,707 500,702 L428,697 Q404,692 402,664 L394,612 Q392,570 397,543 Z';
+const IFLASH_COMPS = [
+  { hot: 1, r: [392, 428, 248, 278], h: 6, shape: GLOB, col: '#17181b', noFoot: true, body: () => `<path d="${GLOB}" fill="#070708"/>` +
+    `<path d="M418,500 Q440,489 478,490 Q508,482 524,456 Q542,438 556,452 Q562,482 600,492" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>` +
+    `<path d="M430,522 Q500,512 588,518 Q597,590 590,655 Q560,672 510,664 Q470,672 446,664" fill="none" stroke="rgba(255,255,255,.13)" stroke-width="7" stroke-linecap="round"/>` +
+    `<path d="M448,667 Q490,674 512,667 Q560,674 588,652" fill="none" stroke="rgba(255,255,255,.3)" stroke-width="4" stroke-linecap="round"/>` },
+  { lift: 24, pad: 'row', hot: 2, r: [206, 733, 276, 58], h: 5, col: '#a08a78', body: () => {
+    let b = `<rect x="206" y="768" width="276" height="22" rx="3" fill="#b9bcc0"/><rect x="214" y="744" width="260" height="38" fill="#c4a893"/><rect x="214" y="744" width="260" height="6" fill="#dcc6b4"/><rect x="220" y="733" width="248" height="12" fill="#2a211b"/>`;
+    for (let i = 0; i < 40; i++) b += `<rect x="${222 + i * 6.15}" y="733" width="2.6" height="13" fill="#d9bfa8"/>`;
+    for (const x of [255, 306, 378, 432]) b += `<circle cx="${x}" cy="766" r="4" fill="none" stroke="#a88b76" stroke-width="1.5"/>`;
+    return b; } },
+  // walls of the SD slot: open at the top edge, where the card slides in; the metal cover is a layer
+  { hot: 0, r: [38, 361, 324, 331], h: 8, col: '#8f949b', open: true, noFoot: true, body: () => '' },
+  ...[[82, 711, 10, 26], [102, 711, 10, 26], [190, 711, 26, 11]].map(([x, y, w, h]) => ({ r: [x, y, w, h], h: 3, col: '#8a7a68', noFoot: true, body: () => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#d2d4d6"/>` +
+    (w > h ? `<rect x="${x + 7}" y="${y}" width="${w - 14}" height="${h}" fill="#a08c74"/>` : `<rect x="${x}" y="${y + 7}" width="${w}" height="${h - 14}" fill="#a08c74"/>`) })),
+];
+const iflashFrontBody = () => flat(iflashFrontBase(), IFLASH_COMPS);
+function iflashFrontBase() {
+  let b = `<path d="${IF_OUTLINE}" fill="#141518" stroke="#000" stroke-width="3"/>`;
+  b += `<path d="${VEC.iflashFront}" fill="#dfe6e8" fill-rule="evenodd"/><path d="M400,315.5 H551 Q561,316 561,326" fill="none" stroke="#dfe6e8" stroke-width="2.6"/>`;   // lettering, traced from the photo
+  // hologram sticker
+  b += `<clipPath id="stk"><rect x="72" y="28" width="183" height="182" rx="6"/></clipPath><g clip-path="url(#stk)"><rect x="72" y="28" width="183" height="182" fill="#30333c"/>`;
+  const r = rng(5), hue = ['#5fd0e8', '#3f6fe0', '#7fe0b0', '#8a5fe0', '#e8c25a', '#4fb0f0', '#d070c0', '#58e0d0'];
+  for (let i = 0; i < 46; i++) { const a = Math.PI * (.95 + i / 44 * 1.12), w = .035 + r() * .03; const p = (q, R) => `${(163 + Math.cos(q) * R).toFixed(1)},${(120 + Math.sin(q) * R).toFixed(1)}`;
+    if (i > 6 && i < 39 && (i < 17 || i > 28 || i % 3 === 0)) b += `<path d="M${p(a, 74)} L${p(a - w, 150)} L${p(a + w, 150)} Z" fill="${hue[Math.floor(r() * 8)]}" opacity="${(.55 + r() * .4).toFixed(2)}"/>`; }
+  for (let i = 0; i < 260; i++) { const x = 72 + r() * 183, y = 172 + r() * 38; b += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="2.6" height="2.6" fill="${hue[Math.floor(r() * 8)]}" opacity=".8"/>`; }
+  b += `<ellipse cx="164" cy="156" rx="79" ry="57" fill="#b9bdc2"/><ellipse cx="164" cy="154" rx="67" ry="45" fill="url(#holoG)"/><path d="M99,164 Q112,128 140,132 Q160,122 176,138 Q196,146 214,178 Q190,200 160,199 Q120,197 99,164 Z" fill="#c3c6ca"/>`;
+  b += `<text x="164" y="75" text-anchor="middle" font-size="31" font-weight="700" fill="#4b78c8" stroke="#f1f5fb" stroke-width="1.6" font-family="Helvetica,Arial,sans-serif" textLength="138">IFLASH</text>`;
+  b += `<text x="164" y="191" text-anchor="middle" font-size="20" fill="#15161a" font-family="Helvetica,Arial,sans-serif" textLength="148">www.iflash.xyz</text></g>`;
+  // wordmark in the solder mask
+  b += `<g fill="none" stroke="#2c2e34" stroke-width="2"><rect x="270" y="32" width="56" height="176" rx="9"/><text transform="translate(316,196) rotate(-90)" font-size="46" font-family="Helvetica,Arial,sans-serif" textLength="152">iFLASH</text></g>`;
+  b += `<circle cx="483" cy="246" r="10" fill="#8d8a84"/><circle cx="483" cy="246" r="7.5" fill="#c9c8c4"/><circle cx="484" cy="294" r="6.5" fill="#c79a5c"/>`;
+  // inside of the SD slot (the card and the metal cover are layers: lexarCardBody, slotCoverBody)
+  b += `<rect x="38" y="361" width="324" height="331" fill="#1b1c20"/>`;
+  for (let i = 0; i < 9; i++) b += `<rect x="${78 + i * 27}" y="650" width="14" height="30" rx="2" fill="#c9a24a"/>`;
+  for (let i = 0; i < 8; i++) b += `<rect x="386" y="${622 + i * 7}" width="5" height="3" fill="#aeb2b6"/>`;     // pins of the potted chip
+  for (const [x, y] of [[38, 740], [625, 742]]) b += `<circle cx="${x}" cy="${y}" r="10" fill="#050506" stroke="#2a2c30" stroke-width="2"/>`;
+  for (const [x, y] of [[38, 706], [633, 693]]) b += `<circle cx="${x}" cy="${y}" r="6" fill="#a87c50"/>`;
+  return b;
+}
+// Lexar Professional 800x 64 GB, 24 x 32 mm = 293 x 391 units. Drawn upright, then turned
+// 180° because the card goes in contacts first (ref/lexar-front.jpg).
+function lexarCardBody() {
+  let c = `<path d="M10,0 H245 L293,48 V381 Q293,391 283,391 H10 Q0,391 0,381 V10 Q0,0 10,0 Z" fill="#232427" stroke="#0c0c0d" stroke-width="2"/>`;
+  c += `<rect x="-3" y="70" width="6" height="40" rx="2" fill="#d8d8d4"/>`;
+  c += `<path d="M18,26 H262 L275,39 V356 H18 Z" fill="#2b2c30"/>`;
+  c += `<rect x="24" y="42" width="246" height="310" rx="4" fill="#060607"/>`;
+  c += `<rect x="205" y="42" width="65" height="310" fill="url(#lexBlue)"/>`;
+  c += `<path d="M205,300 l10,12 l-10,12 Z" fill="#060607"/>`;
+  c += `<line x1="24" y1="128" x2="270" y2="128" stroke="#d9dce2" stroke-width="1.5"/>`;
+  c += `<text x="36" y="112" font-size="58" font-weight="700" fill="#fff" font-family="Helvetica,Arial,sans-serif">64<tspan font-size="30" font-weight="400">GB</tspan></text>`;
+  c += `<text x="238" y="85" text-anchor="middle" font-size="30" font-weight="700" fill="#0b0b0b" font-family="Helvetica,Arial,sans-serif">150</text>`;
+  c += `<text x="238" y="116" text-anchor="middle" font-size="22" fill="#0b0b0b" font-family="Helvetica,Arial,sans-serif">MB/s</text>`;
+  c += `<text x="0" y="0" transform="translate(255,300) rotate(-90)" font-size="40" font-weight="700" fill="#0b0b0b" font-family="Helvetica,Arial,sans-serif">800x PRO</text>`;
+  c += `<text x="34" y="170" font-size="30" font-weight="900" font-style="italic" fill="#2ea8f5" font-family="Helvetica,Arial,sans-serif">SD</text>`;
+  c += `<text x="34" y="196" font-size="20" font-weight="900" font-style="italic" fill="#2ea8f5" font-family="Helvetica,Arial,sans-serif">XC</text>`;
+  c += `<text x="100" y="172" font-size="24" font-weight="700" fill="#2ea8f5" font-family="Helvetica,Arial,sans-serif">V30</text>`;
+  c += `<text x="104" y="196" font-size="22" font-weight="700" fill="#2ea8f5" font-family="Georgia,serif">I</text>`;
+  c += `<text x="160" y="170" font-size="15" fill="#2ea8f5" font-family="Helvetica,Arial,sans-serif">U3</text><circle cx="168" cy="188" r="9" fill="none" stroke="#2ea8f5" stroke-width="2"/>`;
+  c += `<text x="36" y="335" font-size="54" font-weight="600" fill="#fff" font-family="Helvetica,Arial,sans-serif">Lexar</text>`;
+  c += `<rect x="70" y="372" width="160" height="6" rx="3" fill="#111"/>`;
+  return `<g transform="translate(56,309) rotate(180 146.5 195.5)">${c}</g>`;
+}
+function slotCoverBody() {              // the metal cover hides the inserted part of the card
+  let b = `<path d="M38,361 H360 V690 H340 V684 H326 V690 H300 V684 H280 V690 H240 V684 H220 V690 H180 V684 H160 V690 H38 Z" fill="url(#silverG)"/><rect x="38" y="361" width="322" height="329" fill="rgba(70,72,78,.42)"/>`;
+  b += `<path d="M44,368 L356,372" stroke="rgba(255,255,255,.55)" stroke-width="2"/><rect x="36" y="357" width="18" height="12" fill="#c3c7cc"/><rect x="342" y="357" width="20" height="12" fill="#c3c7cc"/>`;
+  for (const [x, y, w, h] of [[63, 391, 20, 51], [66, 452, 16, 55]]) b += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="#0b0b0c"/><rect x="${x + 5}" y="${y + 4}" width="${w - 9}" height="${h - 9}" fill="#77797e"/><rect x="${x + 5}" y="${y + h - 8}" width="${w - 9}" height="4" fill="#e6e6e4"/>`;
+  b += `<rect x="47" y="640" width="19" height="29" fill="#0b0b0c"/><path d="M50,646 h12 M50,652 h12 M50,658 h12" stroke="#8d8f94" stroke-width="2"/>`;
+  for (const y of [548, 647]) b += `<rect x="331" y="${y}" width="19" height="19" rx="2" fill="#0b0b0c"/><path d="M337,${y + 6} l4,8 l5,-8" fill="none" stroke="#b9a37a" stroke-width="2"/>`;
+  for (const x of [160, 219, 278]) b += `<path d="M${x},677 v7 h12 v-7" fill="none" stroke="#111" stroke-width="3"/>`;
+  return b;
+}
+function iflashBackBody() {
+  let b = `<path d="${IF_OUTLINE}" transform="translate(658,0) scale(-1,1)" fill="#1b1c1f" stroke="#000" stroke-width="3"/>`;
+  b += `<path d="${VEC.iflashCopper}" fill="#4a4c53" fill-rule="evenodd"/><path d="${VEC.iflashBack}" fill="#eceeee" fill-rule="evenodd"/>`;   // traced from the photo
+  b += `<text transform="translate(66,288) rotate(-50.6)" font-size="38" font-weight="700" fill="none" stroke="#3c3e44" stroke-width="2" font-family="ui-monospace,monospace" textLength="296">WWW.iFLASH.XYZ</text>`;
+  b += `<circle cx="177" cy="244" r="14" fill="#26272b" stroke="#3a3c41" stroke-width="2"/><circle cx="177" cy="244" r="8.5" fill="#050506" stroke="#b49a62" stroke-width="2"/>`;
+  // serial sticker (without the real serial and QR code)
+  b += `<clipPath id="ser"><rect x="300" y="367" width="290" height="237" rx="8"/></clipPath><g clip-path="url(#ser)"><rect x="300" y="367" width="290" height="237" fill="#1d1b26"/>`;
+  const r = rng(9), hue = ['#8a6fd0', '#4f9fb0', '#c98fc0', '#5a56b8', '#d8b48a', '#62c0a8', '#2a2838'];
+  for (let i = 0; i < 150; i++) { const a = i / 150 * 6.2832, w = .02; b += `<path d="M445,480 L${(445 + Math.cos(a - w) * 230).toFixed(1)},${(480 + Math.sin(a - w) * 230).toFixed(1)} L${(445 + Math.cos(a + w) * 230).toFixed(1)},${(480 + Math.sin(a + w) * 230).toFixed(1)} Z" fill="${hue[Math.floor(r() * 7)]}" opacity=".85"/>`; }
+  b += `<g fill="#0d0c11" stroke="#a593ab" stroke-width="5"><path d="M332,380 H546 Q557,380 557,391 V446 Q557,456 546,456 H347 Q331,456 331,440 V398 Q331,380 347,380"/><path d="M364,398 H557 M364,398 V456" fill="none"/><circle cx="348" cy="397" r="16"/></g>`;
+  b += `<text x="460" y="444" text-anchor="middle" font-size="44" fill="none" stroke="#a593ab" stroke-width="2.6" font-family="Helvetica,Arial,sans-serif" textLength="168">FLASH</text>`;
+  b += `<path d="M300,502 H475 L576,484 V596 L500,582 L475,578 H300 Z" fill="#e6ecef"/>`;
+  for (let i = 0; i < 13; i++) b += `<rect x="300" y="${506 + i * 6}" width="276" height="1.4" fill="#aab4ba" opacity=".7"/>`;
+  b += `<text x="390" y="549" text-anchor="middle" font-size="22" font-weight="700" fill="#15161a" font-family="Helvetica,Arial,sans-serif">•••-••••</text><rect x="498" y="502" width="68" height="68" fill="#eef2f4"/>`;
+  for (let i = 0; i < 169; i++) if (rng(i + 40)() > .52) b += `<rect x="${501 + (i % 13) * 4.8}" y="${505 + Math.floor(i / 13) * 4.8}" width="4.8" height="4.8" fill="#15161a"/>`;
+  for (const [x, y] of [[501, 505], [549, 505], [501, 553]]) b += `<rect x="${x}" y="${y}" width="15" height="15" fill="#15161a"/><rect x="${x + 2.5}" y="${y + 2.5}" width="10" height="10" fill="#eef2f4"/><rect x="${x + 5}" y="${y + 5}" width="5" height="5" fill="#15161a"/>`;
+  b += '</g>';
+  for (const [x, y] of [[33, 742], [620, 740]]) b += `<circle cx="${x}" cy="${y}" r="11" fill="#050506" stroke="#3a3c41" stroke-width="2"/>`;
+  return b;
+}
+// The owner's cell: silver pouch, yellow tape on three sides, orange flex down to J6 (units: 0.1 mm)
+const BATTERY_COMPS = [{ hot: 0, r: [20, 80, 230, 700], h: 4, flat: true, noFoot: true, body: () => {
+  let b = `<path d="M146,86 H182 C186,200 196,290 214,380 L230,505 L224,512 C222,490 206,410 186,340 C164,250 152,170 146,86 Z" fill="rgba(0,0,0,.25)" transform="translate(5,4)"/>`;
+  b += `<path d="M140,86 H177 C180,200 190,290 208,380 L228,505 L226,512 C214,470 198,410 180,340 C158,250 146,170 140,86 Z" fill="#c8701a"/><path d="M147,88 C152,190 168,290 196,390 L224,500" fill="none" stroke="#e39a3c" stroke-width="3" opacity=".7"/>`;
+  b += `<path d="M226,508 L228,516 C222,580 206,640 186,690 Q174,718 146,712 L88,688 L52,768 L24,756 L74,664 Q84,646 104,652 L140,668 Q150,672 156,660 C184,610 212,560 226,508 Z" fill="#d9801c"/><path d="M182,684 Q170,706 148,700 L86,674" fill="none" stroke="#f2b45a" stroke-width="4" opacity=".7"/>`;
+  for (let i = 0; i < 4; i++) b += `<path d="M${29 + i * 6.4},${754 + i * 2.7} l11,-22" stroke="#e9d3a0" stroke-width="3"/>`;
+  b += `<path id="fpcP" d="M169,302 Q182,370 205,438" fill="none"/><text font-size="13" fill="#f6e3c4" font-family="Helvetica,Arial,sans-serif"><textPath href="#fpcP" textLength="134">BW-6160229FPC</textPath></text>`;
+  return b; } }];
+function batterySVG() {
+  let b = `<rect width="535" height="730" rx="10" fill="#b98d08"/><rect x="4" y="4" width="527" height="726" rx="8" fill="#cf9f0c"/>`;
+  b += `<rect x="30" y="96" width="475" height="634" fill="url(#cellG)"/>`;
+  for (let i = 0; i < 60; i++) { const r = rng(i + 3); b += `<path d="M${(40 + r() * 440).toFixed(0)},${(130 + r() * 580).toFixed(0)} l${(r() * 30 - 15).toFixed(0)},${(r() * 14 - 7).toFixed(0)}" stroke="rgba(90,92,98,.22)" stroke-width="1"/>`; }
+  b += `<path d="M20,104 V730 M515,104 V730" stroke="#8f6c04" stroke-width="3" opacity=".6"/><path d="M27,104 V730 M508,104 V730" stroke="#f0cf4a" stroke-width="3" opacity=".7"/>`;
+  b += `<path d="M0,8 Q0,0 10,0 H525 Q535,0 535,8 V98 L505,104 L300,100 L30,96 L0,92 Z" fill="#c4900f"/><path d="M8,14 C60,2 120,10 220,16 C190,60 60,44 20,62 Z" fill="#f3d77a" opacity=".55"/><path d="M30,94 H505" stroke="#8f6c04" stroke-width="2" opacity=".6"/>`;
+  b += `<rect x="84" y="62" width="94" height="34" rx="3" fill="#a85e0c" opacity=".75"/>`;
+  b += `<path d="M222,0 l28,2 l-2,22 l-16,4 l-4,-12 Z M342,2 h42 l-3,40 q-10,12 -20,4 Z" fill="#cfc6bb"/>`;     // bits of tape
+  return svg('0 0 535 730', b);
+}
+function backShellInnerSVG() {         // from the photo of the open iPod
+  const W = DW * 10, H = DH * 10;
+  let b = `<rect width="${W}" height="${H}" rx="70" fill="url(#brushG)"/>`;
+  b += `<clipPath id="brushClip"><rect width="${W}" height="${H}" rx="70"/></clipPath><g clip-path="url(#brushClip)">`;
+  for (let i = 0; i < 80; i++) b += `<rect x="0" y="${i * 13}" width="${W}" height="1" fill="rgba(255,255,255,.12)"/>`;
+  b += `<rect x="40" y="70" width="${W - 80}" height="${H - 130}" rx="24" fill="rgba(40,36,34,.22)"/>`;
+  // flex of the hold switch, with its loop
+  b += `<path d="M113,50 V190 Q114,222 140,228 L262,258" fill="none" stroke="#b9721c" stroke-width="15"/><path d="M116,50 V188 Q118,219 142,225 L262,255" fill="none" stroke="#e8a948" stroke-width="2"/><rect x="58" y="138" width="52" height="42" fill="none" stroke="#b9721c" stroke-width="8"/>`;
+  // flex of the jack
+  b += `<path d="M512,150 H548 V262 H512 Z" fill="#a8621a"/><path d="M463,163 H586 V243 H463 Z" fill="#c97a1e"/>`;
+  for (let i = 0; i < 7; i++) b += `<rect x="472" y="${170 + i * 10}" width="17" height="5" rx="2" fill="#2a2420"/><circle cx="480" cy="${172.5 + i * 10}" r="3" fill="#cfd2d6"/>`;
+  b += `<text transform="translate(581,222) rotate(-90)" font-size="12" fill="#f1e3cc" font-family="monospace">LS1</text>`;
+  // opening for the dock connector, screws and clips
+  b += `<rect x="196" y="1012" width="228" height="12" rx="5" fill="#0c0c0d"/>`;
+  for (const x of [177, 445]) b += `<rect x="${x - 15}" y="1000" width="30" height="24" rx="3" fill="#a9adb2"/><circle cx="${x}" cy="1008" r="8" fill="#d9dbde" stroke="#6d7177" stroke-width="2"/>`;
+  for (const x of [22, W - 34]) for (const y of [390, 640, 845]) b += `<rect x="${x}" y="${y}" width="12" height="32" fill="#8b8f95"/>`;
+  b += '</g>';
+  return svg(`0 0 ${W} ${H}`, b);
+}
+// raised parts inside the shell; heights are estimates
+const BRACKET = 'M12,120 V52 Q14,24 48,19 H288 V44 H150 V50 H56 Q44,54 42,74 V100 Q40,122 27,122 Z';
+const SHELL_COMPS = [
+  { r: [12, 19, 276, 104], h: 14, shape: BRACKET, col: '#b9b7b1', noFoot: true, body: () => `<path d="${BRACKET}" fill="#dcdad4"/><circle cx="27" cy="110" r="5" fill="#4a4a4a"/><rect x="113" y="24" width="66" height="16" fill="#1c1c1e"/><rect x="122" y="22" width="16" height="12" fill="#efeee9"/><rect x="154" y="22" width="16" height="12" fill="#efeee9"/>` },
+  { hot: 1, r: [508, 26, 64, 122], h: 18, col: '#8d8f90', noFoot: true, body: () => { const r = rng(4); let b = `<rect x="508" y="26" width="64" height="122" rx="3" fill="#9a9b9a"/><rect x="508" y="26" width="8" height="122" fill="#c4c5c3"/>`;
+    for (let i = 0; i < 40; i++) b += `<circle cx="${(518 + r() * 50).toFixed(0)}" cy="${(30 + r() * 112).toFixed(0)}" r="${(1 + r() * 2.6).toFixed(1)}" fill="#b9bab8" opacity=".6"/>`; return b; } },
+  { r: [574, 90, 24, 28], h: 12, col: '#aeb1b5', round: true, noFoot: true, body: () => `<circle cx="586" cy="104" r="12" fill="#d5d6d6"/><circle cx="586" cy="104" r="7" fill="#1f1f21"/><path d="M582,104 h8 M586,100 v8" stroke="#8d8f92" stroke-width="1.6"/>` },
+  { hot: 2, r: [521, 171, 50, 51], h: 9, col: '#1c1d20', noFoot: true, body: () => `<rect x="521" y="171" width="50" height="51" rx="4" fill="#26282c"/><g font-size="14" fill="#d6d8da" font-family="Helvetica,Arial,sans-serif"><text transform="translate(541,217) rotate(-90)">5 ∘ H</text><text transform="translate(562,211) rotate(-90)">• PUI</text></g>` },
+];
+// the shell's top edge, seen from above with the front at the bottom (units: 0.1 mm): hold switch, HOLD, headphone jack
+const EDGE = 25;                        // height of the back shell's walls, px
+function backTopSVG() {
+  const W = DW * 10, H = EDGE / S * 10;
+  let b = `<rect x="40" width="${W - 80}" height="${H}" fill="url(#edgeG)" mask="url(#edgeM)"/>`;
+  b += `<rect x="68" y="20" width="134" height="40" rx="20" fill="#3a3d42"/><rect x="69.5" y="21.5" width="131" height="37" rx="18.5" fill="#e4e3de"/>`;
+  b += `<rect x="70" y="22" width="112" height="36" rx="18" fill="url(#silverG)" stroke="#6d7177" stroke-width="1.5"/>`;
+  b += `<text x="222" y="47" font-size="19" font-weight="600" fill="rgba(60,64,70,.85)" font-family="Helvetica,Arial,sans-serif" textLength="46" lengthAdjust="spacingAndGlyphs">HOLD</text>`;
+  b += `<path d="M477,48 v-9 a11,11 0 0 1 22,0 v9 M480,41 v8 M496,41 v8" fill="none" stroke="rgba(60,64,70,.8)" stroke-width="2.4"/>`;
+  b += `<circle cx="541" cy="40" r="25" fill="#f1f0ea" stroke="#7b7f86" stroke-width="1.5"/><circle cx="541" cy="40" r="17.5" fill="#0c0c0d" stroke="#b9b7ae" stroke-width="1.5"/><path d="M529,46 a13,13 0 0 0 20,4" fill="none" stroke="#6b5a35" stroke-width="2"/>`;
+  return svg(`0 0 ${W} ${H}`, b);
+}
+function backShellOuterSVG() {
+  const W = DW * 10, H = DH * 10;
+  let b = `<rect width="${W}" height="${H}" rx="70" fill="url(#chromeG)"/>`;
+  b += `<clipPath id="shellClip"><rect width="${W}" height="${H}" rx="70"/></clipPath>`;
+  b += `<g clip-path="url(#shellClip)"><ellipse cx="${W * .3}" cy="${H * .2}" rx="${W * .5}" ry="${H * .12}" fill="rgba(255,255,255,.25)" transform="rotate(-25 ${W * .3} ${H * .2})"/></g>`;
+  // engraving, placed as on the owner's photo (serial number left out on purpose)
+  const ink = 'rgba(72,77,85,.72)', sans = '"Myriad Pro","Open Sans","Noto Sans",Helvetica,Arial,sans-serif', mid = W / 2;
+  b += `<path transform="translate(${mid - 57},345) scale(4.95)" fill="${ink}" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/>`;
+  const line = (y, size, weight, t, len) => `<text x="${mid}" y="${y}" text-anchor="middle" font-size="${size}" font-weight="${weight}" fill="${ink}" font-family='${sans}' textLength="${len}" lengthAdjust="spacingAndGlyphs">${t}</text>`;
+  b += line(576, 84, 600, 'iPod', 160);
+  b += `<rect x="${mid - 50}" y="800" width="100" height="52" rx="9" fill="none" stroke="${ink}" stroke-width="3"/>` + line(835, 26, 600, '160GB', 78);
+  b += line(893, 11, 400, 'Designed by Apple in California  Assembled in China  Model No: A1238', 340);
+  b += line(909, 11, 400, 'TM and © Apple Inc. All rights reserved.', 200);
+  return svg(`0 0 ${W} ${H}`, b);
+}
+
+/* =====================================================================
+   Parts: position in mm (top-left in device coordinates), assembled z (mm),
+   stack index (0 = front), artwork, wall rings, info.
+   ===================================================================== */
+// outlines of the two PCBs (for their edges), in % of the part
+const BOARD_CLIP = 'polygon(1.6% 4.2%, 38.5% 4.2%, 43% .7%, 60% .7%, 64.5% 4.2%, 98.4% 4.2%, 98.4% 98.6%, 1.6% 98.6%)';
+// The metal frame that holds display and board, measured on the owner's photo of the back (0.1 mm, seen from the back)
+const FRAME_WIN = [[29, 556, 106, 165], [153, 556, 309, 165], [481, 556, 107, 165], [28, 745, 140, 258], [189, 743, 236, 124], [189, 890, 236, 104], [447, 743, 141, 262]];
+function framePath(k = 0) {              // outline + openings, for fill-rule evenodd. k: px per unit, seen from the front (clip-path)
+  const X = v => k ? ((618 - v) * k).toFixed(1) : v, Y = v => k ? (v * k).toFixed(1) : v;
+  const rr = (x, y, w, h, r) => `M${X(x + r)},${Y(y)} H${X(x + w - r)} Q${X(x + w)},${Y(y)} ${X(x + w)},${Y(y + r)} V${Y(y + h - r)} Q${X(x + w)},${Y(y + h)} ${X(x + w - r)},${Y(y + h)} H${X(x + r)} Q${X(x)},${Y(y + h)} ${X(x)},${Y(y + h - r)} V${Y(y + r)} Q${X(x)},${Y(y)} ${X(x + r)},${Y(y)} Z`;
+  const pl = pts => 'M' + pts.map(([x, y]) => X(x) + ',' + Y(y)).join(' L') + ' Z';
+  return rr(0, 0, 618, 1035, 54) + ' ' +
+    pl([[36, 22], [210, 22], [214, 28], [296, 28], [300, 22], [588, 22], [595, 30], [595, 506], [588, 513], [36, 513], [28, 505], [28, 228], [66, 228], [70, 221], [64, 214], [28, 214], [28, 30]]) + ' ' +
+    FRAME_WIN.map(w => rr(...w, 5)).join(' ') + ' ' + pl([[205, 1012], [380, 1012], [374, 1036], [211, 1036]]);
+}
+function frameSVG(back) {
+  const P = framePath(), r = rng(21);
+  let b = `<clipPath id="fr"><path d="${P}" clip-rule="evenodd"/></clipPath><path d="${P}" fill="url(#frameG)" fill-rule="evenodd"/><g clip-path="url(#fr)">`;
+  for (let i = 0; i < 150; i++) { const x = r() * 618, y = r() * 1035, l = 6 + r() * 26, a = r() * 3; b += `<path d="M${x.toFixed(0)},${y.toFixed(0)} l${(Math.cos(a) * l).toFixed(0)},${(Math.sin(a) * l).toFixed(0)}" stroke="${i % 2 ? '#fff' : '#4c4e52'}" stroke-width="1.2" opacity=".22"/>`; }
+  b += `<rect x="7" y="7" width="604" height="1021" rx="48" fill="none" stroke="#6f7276" stroke-width="2.5"/><rect x="10" y="10" width="598" height="1015" rx="46" fill="none" stroke="#f3f3f1" stroke-width="2"/>`;
+  for (const [x, y, w, h] of [[0, 58, 14, 40], [604, 90, 14, 16], [0, 340, 10, 60], [608, 340, 10, 60], [0, 800, 10, 60], [608, 800, 10, 60]]) b += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="#6d7074"/>`;   // clips on the sides
+  if (back) {
+    b += `<path d="M208,0 V12 Q210,22 220,22 H290 Q301,22 302,12 V0" fill="#dfdfdc" stroke="#74777b" stroke-width="2.5"/>`;
+    b += `<path d="M428,763 Q433,800 428,857" fill="none" stroke="#c3243a" stroke-width="6" stroke-linecap="round"/>`;
+    b += `<path d="M137,1035 V1020 Q138,1011 147,1011 H186 Q195,1011 195,1020 V1035 Z M410,1035 V1014 Q411,1005 420,1005 H444 Q453,1005 453,1014 V1035 Z" fill="#17181a"/>`;
+  }
+  b += `</g><path d="${P}" fill="none" stroke="#5d6064" stroke-width="2.5"/><path d="${P}" fill="none" stroke="#fff" stroke-width="1" opacity=".5" transform="translate(1.6,1.6)"/>`;
+  return svg('0 0 618 1035', back ? b : `<g transform="translate(618,0) scale(-1,1)">${b}</g>`);
+}
+const IFLASH_CLIP = 'polygon(3.79% 0.58%,59.39% 0.58%,59.79% 0.64%,60.17% 0.74%,60.53% 0.87%,60.88% 1.05%,61.20% 1.26%,61.52% 1.51%,95.91% 33.72%,96.05% 33.92%,96.16% 34.15%,96.25% 34.39%,96.31% 34.65%,96.35% 34.93%,96.36% 35.23%,96.36% 41.63%,96.32% 42.02%,96.18% 42.34%,95.95% 42.59%,95.62% 42.76%,95.21% 42.87%,94.70% 42.91%,89.70% 43.02%,89.23% 43.09%,88.86% 43.22%,88.56% 43.40%,88.35% 43.64%,88.22% 43.94%,88.18% 44.30%,88.18% 53.26%,88.27% 53.62%,88.43% 53.93%,88.67% 54.19%,88.99% 54.39%,89.38% 54.55%,89.85% 54.65%,95.76% 55.00%,96.46% 55.15%,97.04% 55.37%,97.50% 55.67%,97.85% 56.03%,98.07% 56.47%,98.18% 56.98%,98.48% 85.81%,98.38% 86.46%,98.15% 86.99%,97.80% 87.41%,97.34% 87.73%,96.76% 87.93%,96.06% 88.02%,81.82% 89.42%,81.09% 89.51%,80.40% 89.61%,79.77% 89.74%,79.19% 89.88%,78.66% 90.05%,78.18% 90.23%,74.85% 91.86%,74.62% 92.02%,74.43% 92.20%,74.28% 92.38%,74.18% 92.58%,74.11% 92.80%,74.09% 93.02%,74.09% 98.84%,67.42% 98.84%,66.67% 93.02%,66.60% 92.85%,66.48% 92.70%,66.33% 92.59%,66.13% 92.51%,65.89% 92.46%,65.61% 92.44%,34.24% 92.44%,33.91% 92.46%,33.64% 92.51%,33.41% 92.59%,33.23% 92.70%,33.11% 92.85%,33.03% 93.02%,32.58% 98.84%,23.79% 98.84%,23.79% 92.67%,23.68% 91.92%,23.47% 91.28%,23.14% 90.76%,22.71% 90.35%,22.17% 90.06%,21.52% 89.88%,4.55% 88.02%,3.57% 87.89%,2.76% 87.66%,2.12% 87.33%,1.65% 86.89%,1.35% 86.34%,1.21% 85.70%,1.21% 55.12%,2.15% 55.02%,2.96% 54.87%,3.64% 54.68%,4.18% 54.44%,4.58% 54.16%,4.85% 53.84%,4.94% 53.71%,5.02% 53.58%,5.08% 53.43%,5.12% 53.27%,5.14% 53.09%,5.15% 52.91%,5.15% 44.65%,5.00% 44.01%,4.75% 43.49%,4.39% 43.08%,3.94% 42.79%,3.38% 42.62%,2.73% 42.56%,2.73% 13.95%,2.26% 13.86%,1.89% 13.72%,1.59% 13.55%,1.38% 13.33%,1.25% 13.08%,1.21% 12.79%,1.21% 2.56%,1.28% 1.95%,1.50% 1.46%,1.86% 1.08%,2.36% 0.80%,3.00% 0.64%,3.79% 0.58%)';
+const PARTS = [
+  { id: 'shell', name: 'Front shell', x: 0, y: 0, w: DW, h: DH, z: 5.5, rad: 21,
+    walls: { n: 14, step: -1, color: 'var(--plastic-edge)' },
+    faces: () => [{ html: frontShellSVG() }],
+    info: { sub: 'Polycarbonate + one clear acrylic sheet · 61.8 × 103.5 mm',
+      sections: [['What it is', ['The whole face is one piece of clear acrylic printed from behind, with a window for the LCD and a hole for the click wheel.', 'Both 5G colors existed: switch with <b>Color</b> below.']],
+        ['Rockbox', ['Nothing to drive here, but every scratch on it reminds you that the hold switch (in the back shell) stopped working after a drop.']]] } },
+  { id: 'wheel', name: 'Click wheel', x: WHEEL.cx - WHEEL.r, y: WHEEL.cy - WHEEL.r, w: WHEEL.r * 2, h: WHEEL.r * 2, z: 5.4, rad: 999, slab: { n: 4, color: 'var(--wheel-2)' },
+    faces: () => [{ html: wheelSVG() }],
+    info: { sub: 'Capacitive touch ring + 5 buttons',
+      sections: [['Buttons', ['MENU, ⏮, ⏭, ▶❚❚ and the centre Select are mechanical tact switches on the logic board (see the board view, button side).', 'The ring position is read by <code>firmware/target/arm/ipod/button-clickwheel.c</code>.']],
+        ['Custom build', ['<b>Hold ⏮ + ⏭</b> = software key lock (patch 0006), locking also turns the screen off (patch 0008).', 'Menu + Select = hardware reset · Select + Play at boot = disk mode.']],
+        ['Try it', ['In the <b>Front</b> view, drag around the ring to scroll and press the buttons. Hold MENU for the quick screen, ⏮ ⏭ to seek, ▶❚❚ to stop.']]] } },
+  { id: 'lcd', name: 'LCD module', x: 2.9, y: 4, w: 56, h: 46, z: 3.6, rad: 4, slab: { n: 5, color: '#6d7277' },
+    faces: () => [{ html: lcdSVG() }],
+    info: { sub: '2.5" TFT · 320 × 240 · 16-bit color',
+      sections: [['Try it', ['The screen works here too: ↑ ↓ Enter, M = menu, Space = play, L = key lock.']], ['How Rockbox drives it', ['The PP5021C does not talk to the panel directly: frames go to the BCM2722 (<code>lcd-video.c</code>), which can be put to sleep after the backlight goes off (<code>HAVE_LCD_SLEEP</code>).']],
+        ['Power', ['Backlight was on only <b>0.1 %</b> of playback time in the 51 h run: the screen is not where the battery goes.', 'Owner setting: brightness 32 (max).']]] } },
+  { id: 'board', name: 'Logic board', x: 2.9, y: 54, w: 56, h: 48, z: 2.0, rad: 4, board: true, core: { color: '#2c5a33', clip: BOARD_CLIP },
+    faces: () => [{ html: boardFrontSVG(), cls: 'front' }, { html: boardBackSVG(), cls: 'back' }],
+    info: { sub: '820-1975-A · ©2006 · iPod Video 5.5G · chip side shown from a 2005 board (same layout)',
+      sections: [['Main chips', ['<b>PP5021C</b> (U12): 2× ARM7TDMI, 30 MHz normal / 80 MHz boost.', '<b>SDRAM</b> (U17): 64 MB main memory.', '<b>BCM2722</b> (U8): video processor, drives the LCD.', '<b>PCF50607</b> (U10): power management, fixed 1.2 V core. Rockbox calls it a PCF50605.', '<b>WM8758</b> (U5, button side): audio codec.', '<b>SST39WF800A</b> (U1, button side): 1 MB boot flash.', '<b>LTC4066</b> (U2, button side): USB power + charger.']],
+        ['Connectors', ['J4 drive (→ iFlash) · LCD · J5 click wheel · J1V headphone + hold switch · J6 battery · J7 dock.']],
+        ['Battery findings', ['AAC-LC 128k needs ~28.6 M cycles per second of audio: the CPU is awake ~97 % of the time at 30 MHz.', 'Race-to-idle (always 80 MHz) cost ~25 % battery: the clock costs power even while the core sleeps.']],
+        ['Tip', ['<b>Flip</b> for the chip side, <b>Separate</b> lifts the metal plate.']]] } },
+  { id: 'frame', name: 'Metal frame', x: .4, y: .4, w: 61, h: 102.7, z: 1, rad: 0, twoSided: true, hz: 4,
+    core: { color: '#8d9093', clip: `path(evenodd, '${framePath(px(61) / 618)}')`, z: [-3.4, -2.4, -1.4, -.4, .6, 1.6, 2.6, 3.4] },
+    faces: () => [{ html: frameSVG(false), cls: 'front' }, { html: frameSVG(true), cls: 'back' }],
+    info: { sub: 'Holds the display and the logic board together',
+      sections: [['What it is', ['One piece of metal between the electronics in front and the storage and battery behind.', 'The large opening is for the display, the seven windows are for the chips of the logic board.']],
+        ['Drawn from', ['A photo of this iPod, taken from the back. <b>Flip</b> shows that side; the front was not in the photo, so its surface is a guess.']]] } },
+  { id: 'iflash', name: 'iFlash + SD', x: 3.9, y: 20, w: 54, h: 70.4, z: 0, rad: 0, twoSided: true, core: { color: '#34352c', clip: IFLASH_CLIP },
+    faces: () => [{ html: iflashFrontSVG(), cls: 'front' }, { html: iflashBackSVG(), cls: 'back' }],
+    info: { sub: 'iFlash-Solo v1 (fw iFlash85) + Lexar 800x PRO 64 GB SDXC',
+      sections: [['Instead of the hard drive', ['Shows up as an ATA drive: "iFlash-Platform iPod Adapters", 60350 MB, SSD detected, UDMA 2 for reads <i>and</i> writes.', 'No ATA power management, but Rockbox cuts its power anyway: storage powered only <b>0.26 %</b> of the time, ~1 power-on per hour.']],
+        ['The bit-flip story', ['Corrupted names in <code>/.rockbox</code> had bit 0x04/0x08 cleared in the high byte → ATA lines DD10/DD11. Reseating the ZIF cable fixed it: ~8.5 GiB stress-tested with zero flips.']],
+        ['Tip', ['<b>Separate</b> pulls the SD card out and lifts the ZIF connector, <b>Flip</b> shows the back.']]] } },
+  { id: 'battery', name: 'Battery', x: 4.1, y: 25.5, w: 53.5, h: 73, z: -2.5, rad: 4, slab: { n: 8, color: '#8a8e94' },
+    faces: () => [{ html: batterySVG() }],
+    info: { sub: 'Li-ion replacement · ~3000 mAh (stock: 400–600 mAh)',
+      sections: [['Measured', ['Baseline v4.0: <b>49.1 h</b> · custom build: <b>51.2 h</b> from a full charge.', 'Race-to-idle experiment: ~25 % less.']],
+        ['Rockbox', ['ipodvideo measures voltage only, no current. Custom % table (patch 0007) from the baseline run: 3373 … 4110 mV.', 'Still on the list: turning off Accessory Power (~1.5 mA) and Line Out (~0.5 mA).']]] } },
+  { id: 'back', name: 'Back shell', x: 0, y: 0, w: DW, h: DH, z: -5.5, rad: 21,
+    walls: { n: EDGE, step: 1, color: '#c3c7cc' }, top: backTopSVG,
+    faces: () => [{ html: backShellInnerSVG(), cls: 'front' }, { html: backShellOuterSVG(), cls: 'back' }],
+    info: { sub: 'Polished stainless steel · replacement shell for the iPod classic',
+      sections: [['Hold switch', ['Broken since a drop: <code>GPIOA_INPUT_VAL & 0x20</code> always reads "unlocked".', 'Custom build: <code>IPOD_NO_HOLD_SWITCH</code>, so Rockbox uses its software lock instead.']],
+        ['Engraving', ['Rotate to the back (or press <b>Back</b>) to read it.']]] } },
+];
+
+/* ---------- focus mode data: callouts, dimensions, separable layers ---------- */
+// Callout anchors are fractions of the part's width/height, on its front or back face.
+const SHORT = { 'PortalPlayer PP5021C': 'PP5021C', 'Broadcom BCM2722': 'BCM2722', 'SDRAM': 'SDRAM 64 MB', 'Philips/NXP PCF50607': 'PCF50607 PMU',
+  'Drive connector': 'Drive connector', '30-pin dock connector': 'Dock connector', 'Linear LTC4066': 'LTC4066 charger', 'Wolfson WM8758': 'WM8758 audio',
+  'SST 39WF800A flash': 'Boot flash', 'MENU switch': 'Tact switches', 'Metal plate': 'Metal plate', 'SD card slot': 'SD card',
+  'Controller (under epoxy)': 'SD → ATA bridge', 'ZIF connector': 'ZIF connector', 'Serial sticker': 'Serial sticker' };
+const fromHot = (list, vb, side, main, comps = []) => [...main, ...list.keys()].filter((v, n, a) => a.indexOf(v) === n).map(i => { const h = list[i];
+  const a = h.a || [h.r[0] + h.r[2] / 2, h.r[1] + h.r[3] / 2];
+  return { side, hot: i, minor: !main.includes(i), x: a[0] / vb[0], y: a[1] / vb[1], w: h.r[2] / vb[0], h: h.r[3] / vb[1],
+    lift: h.lift ?? Math.max(0, ...comps.filter(c => c.hot === i).map(c => c.lift || 0)), dy: h.dy,
+    z: h.z ?? Math.max(0, ...comps.filter(c => c.hot === i).map(c => (c.z || 0) + c.h)), label: SHORT[h.nm] || h.nm, near: h.nm === 'MENU switch' ? h.nm : SHORT[h.nm] || h.nm, nm: h.nm, ref: h.ref, d: h.d, c: h.c }; });
+const CO = {
+  shell: [{ side: 'front', x: .5, y: .25, label: 'Window', nm: 'LCD window', d: 'Clear acrylic over the 2.5" LCD. The 5G front is one acrylic sheet printed from behind.', c: 'read' },
+    { side: 'front', x: .5, y: .725, label: 'Wheel opening', nm: 'Click wheel opening', d: 'The click wheel sits in this hole, flush with the face.', c: 'read' }],
+  wheel: [{ side: 'front', x: .5, y: .12, label: 'MENU', nm: 'MENU', d: 'Hold = quick screen. MENU + Select = hardware reset.', c: 'read' },
+    { side: 'front', x: .5, y: .5, label: 'Select', nm: 'Select (centre button)', d: 'Hold = context menu. Select + Play at boot = disk mode.', c: 'read' },
+    { side: 'front', x: .88, y: .5, label: '⏮ + ⏭ = key lock', nm: 'Software key lock', d: 'Hold ⏮ + ⏭: custom key lock (patch 0006), screen off on lock (patch 0008). The hold switch is broken.', c: 'read' }],
+  lcd: [{ side: 'front', x: .5, y: .45, label: '320 × 240 TFT', nm: 'Active area', d: '2.5" QVGA, 16-bit color. Frames go through the BCM2722 (lcd-video.c).', c: 'read' },
+    { side: 'front', x: .5, y: .99, label: 'LCD flex', nm: 'LCD flex cable', d: 'Plugs into the Kyocera LCD connector on the logic board, next to the BCM2722.', c: 'read' }],
+  board: fromHot(FRONT_HOT, [1024, 878], 'front', [6, 7, 8, 0, 5], FRONT_COMPS).concat(fromHot(BACK_HOT, [545, 485], 'back', [0, 1, 2, 3, 5, 10], BACK_COMPS)),
+  iflash: fromHot(IFLASH_FRONT_HOT, [660, 860], 'front', [0, 1, 2], IFLASH_COMPS).concat(fromHot(IFLASH_BACK_HOT, [660, 860], 'back', [0])),
+  frame: [{ side: 'front', x: .97, y: .3, w: .7, h: .5, label: 'Display opening', nm: 'Display opening', d: 'The LCD module sits in here. From behind you look at its white back.', c: 'read' },
+    { side: 'front', x: .5, y: .708, w: .7, h: .4, label: 'Board windows', nm: 'Board windows', d: 'Seven openings that leave room for the chips and connectors of the logic board. The ribbons of the display, the drive and the headphone jack pass through them too.', c: 'read' },
+    { side: 'back', x: .693, y: .783, w: .3, h: .2, label: 'Red mark', nm: 'Red pen mark', d: 'A line of red ink on this very frame. Probably a check mark from the factory or from a repair.', c: 'likely' },
+    { side: 'back', x: .268, y: .989, w: .3, h: .2, label: 'Black pads', nm: 'Black pads', d: 'Two soft-looking black pieces beside the dock connector. Purpose not identified.', c: 'unknown' }],
+  battery: [{ side: 'front', x: .075, y: 1.025, w: .3, h: .2, z: 4, label: 'Battery flex', nm: 'Battery flex', ref: 'BW-6160229FPC', d: 'Goes to J6 on the logic board, folded over the cell.', c: 'read' },
+    { side: 'front', x: .7, y: .45, label: '~3000 mAh cell', nm: 'Li-ion cell', d: 'Replacement cell, config "battery capacity: 2900". 51.2 h of playback measured.', c: 'read' }],
+  back: [{ side: 'front', x: .883, y: .19, z: 9, w: .22, h: .14, label: 'Clicker', nm: 'Clicker (LS1)', d: 'Marked "PUI" on the flex of the headphone jack: probably the tiny speaker that makes the click-wheel sound.', c: 'likely' },
+    { side: 'top', x: .22, y: 0, z: 14.5, w: .24, h: .12, label: 'Hold switch', nm: 'Hold switch', d: 'On the top edge. Its flex goes to J1V on the logic board. The hold line always reads "unlocked" since a drop: IPOD_NO_HOLD_SWITCH + software lock.', c: 'read' },
+    { side: 'top', x: .875, y: 0, z: 14.5, w: .24, h: .12, label: 'Headphone jack', nm: 'Headphone jack', d: 'On the top edge, on the same flex as the hold switch. Driven by the WM8758 on the logic board.', c: 'read' },
+    { side: 'back', x: .5, y: .4, label: 'Engraving', nm: 'Engraving', d: 'Drawn from a photo of this iPod, without the serial number.', c: 'read' },
+    { side: 'back', x: .6, y: .8, w: .3, h: .1, label: '160GB', nm: '160GB', d: 'The iPod Video never came in 160 GB, and the model number reads A1238: this replacement shell is made for the iPod classic. Inside there is a 64 GB SD card.', c: 'read' }],
+};
+// dimension labels [width, height]; ≈ = measured from photos, not a datasheet
+const DIMS = { shell: ['61.8 mm', '103.5 mm'], wheel: ['⌀ 41 mm', ''], lcd: ['≈ 56 mm', '≈ 46 mm'], board: ['≈ 56 mm', '≈ 48 mm'],
+  frame: ['≈ 61 mm', '≈ 103 mm'], iflash: ['≈ 54 mm', '≈ 70 mm'], battery: ['≈ 54 mm', '≈ 73 mm'], back: ['61.8 mm', '103.5 mm'] };
+// separable layers: base transform, separated transform
+const CARD_OUT = '<g transform="translate(56,309) rotate(180 146.5 195.5)"><path d="M10,0 H245 L293,48 V381 Q293,391 283,391 H10 Q0,391 0,381 V10 Q0,0 10,0 Z" fill="#17181a"/></g>';
+const SUBS = {
+  board: [{ side: 'front', vb: '0 0 1024 878', body: boardPlateBody, base: [0, 3], sep: [-14, 70] }],
+  iflash: [...[2.5, 3.5, 4.5, 5.5, 6.5].map(z => ({ side: 'front', vb: '0 0 660 860', body: () => CARD_OUT, base: [0, z], sep: [-127, z + 8] })),
+    { side: 'front', vb: '0 0 660 860', body: lexarCardBody, base: [0, 7.2], sep: [-127, 15.2] },
+    { side: 'front', vb: '0 0 660 860', body: slotCoverBody, base: [0, 9.5], sep: [0, 9.5] }],
+};
+// raised components per part: [side, viewBox size, list]
+const COMPS = { board: [['front', [1024, 878], FRONT_COMPS], ['back', [545, 485], BACK_COMPS]], iflash: [['front', [660, 860], IFLASH_COMPS]], battery: [['front', [535, 730], BATTERY_COMPS]], back: [['front', [618, 1035], SHELL_COMPS]] };
+const BR = 8;   // components are laid out BR× larger (then scaled down), so they stay sharp when zoomed
+const shade = (c, a) => `linear-gradient(rgba(0,0,0,${a}),rgba(0,0,0,${a})),linear-gradient(${c},${c})`;
+function boxHTML(c, u, v, co) {
+  const [x, y, w, h] = c.r, W = w * u * BR, H = h * v * BR, Z = c.h * BR, vb = `${x} ${y} ${w} ${h}`;
+  let s = `<div class="box${c.mouth ? ' keep' : ''}" data-c="${co}" data-z="${c.z || 0}" data-lift="${c.lift || 0}" style="left:${x * u * BR}px;top:${y * v * BR}px;width:${W}px;height:${H}px;transform:translateZ(${(c.z || 0) * BR}px)">`;
+  const leaf = (css, html = '', cls = '') => `<div class="bx${cls}" style="${css}">${html}</div>`;
+  if (c.pad) {                        // underside, and guide lines down to the board when lifted
+    s += leaf(`inset:0;transform:translateZ(${BR * .3}px);background:${shade(c.col, .3)}`, '', ' under');
+    for (const [gx, gy] of [[0, 0], [W, 0], [0, H], [W, H]])
+      s += `<i class="stem" style="left:${gx}px;top:${gy}px;width:${c.lift * BR}px;height:${BR * .35}px;transform:rotateY(90deg)"></i>`;
+  }
+  if (c.round || c.shape) {           // stack of outlines
+    const n = Math.min(12, Math.round(c.h * 2));   // every layer costs speed
+    for (let i = 0; i < n; i++) {
+      const tz = `transform:translateZ(${Z * i / n}px);`, dark = .45 * (1 - i / n);
+      s += c.round ? leaf(`inset:0;${tz}border-radius:50%;background:${shade(c.col, dark)}`)
+        : leaf(`inset:0;${tz}`, svg(vb, `<path d="${c.shape}" fill="${c.col}"/>`));
+    }
+  } else if (!c.flat) {
+    const mouth = c.mouth ? 'linear-gradient(#1b1b1d,#1b1b1d) center/86% 52% no-repeat,' : '';
+    if (!c.open) s += leaf(`left:0;top:0;width:${W}px;height:${Z}px;transform:rotateX(90deg);background:${shade(c.col, 0)}`);
+    s += leaf(`left:0;top:0;width:${W}px;height:${Z}px;transform:translateY(${H}px) rotateX(90deg);background:${mouth}${shade(c.col, .45)}`);
+    s += leaf(`left:0;top:0;width:${Z}px;height:${H}px;transform:rotateY(-90deg);background:${shade(c.col, .15)}`);
+    s += leaf(`left:0;top:0;width:${Z}px;height:${H}px;transform:translateX(${W}px) rotateY(-90deg);background:${shade(c.col, .3)}`);
+  }
+  if (!c.open) s += leaf(`inset:0;transform:translateZ(${Z}px)`, svg(vb, c.body()));
+  return s + '</div>';
+}
+
+/* ---------- build DOM ---------- */
+// Firefox draws 3D layers at their layout size, so the faces' resolution is set by making them hr× larger.
+function setRes(p, hr) {
+  if (p.hr === hr) return;
+  p.hr = hr;
+  // the top edge is nearly always seen at a shallow angle: few pixels in depth, or it shows speckles
+  const e = p.el.querySelector('.edge'), ey = hr > HR ? hr : 1;
+  if (e) Object.assign(e.style, { width: px(p.w) * hr + 'px', height: EDGE * ey + 'px', transform: `translateY(-.2px) rotateX(90deg) scale(${1 / hr},${1 / ey})` });
+  p.el.querySelectorAll('.face, .sub').forEach(f => {
+    f.style.width = f.style.height = hr * 100 + '%';
+    if (f.dataset.tf) f.style.borderRadius = p.rad * hr + 'px';
+    if (f.dataset.tf) f.style.transform = `${f.dataset.tf} scale(${1 / hr})`;
+  });
+}
+const device = document.getElementById('device');
+const rails = [];
+const darker = (c, pct) => `color-mix(in srgb, ${c}, #000 ${pct}%)`;
+PARTS.forEach((p, i) => {
+  const el = document.createElement('div');
+  el.className = 'part';
+  el.dataset.i = i;
+  Object.assign(el.style, { width: px(p.w) + 'px', height: px(p.h) + 'px', left: px(p.x - DW / 2) + 'px', top: px(p.y - DH / 2) + 'px' });
+  let html = '';
+  if (p.walls) for (let k = 1; k <= p.walls.n; k++)
+    html += `<div class="ring" style="border:3px solid ${darker(p.walls.color, k * 1.25 * Math.abs(p.walls.step))};border-radius:${p.rad}px;transform:translateZ(${k * p.walls.step}px)"></div>`;
+  if (p.slab) for (let k = 1; k <= p.slab.n; k++)
+    html += `<div class="slab" style="background:${darker(p.slab.color, k * 4)};border-radius:${p.rad}px;transform:translateZ(${-k}px)"></div>`;
+  const hz = p.hz || 1.5;                // half the thickness of a two-sided part
+  if (p.core) for (const z of p.core.z || [-1, -.5, 0, .5, 1]) html += `<div class="slab" style="background:${p.core.color};clip-path:${p.core.clip};transform:translateZ(${z}px)"></div>`;
+  p.faces().forEach(f => {
+    const two = p.board || p.twoSided;
+    const tf = f.cls === 'back' ? `translateZ(${two ? -hz : 0}px) translateX(${px(p.w)}px) rotateY(180deg)` : `translateZ(${two ? hz : 0.3}px)`;
+    const bv = (two || p.id === 'back') ? 'backface-visibility:hidden;' : '';
+    html += `<div class="face ${f.cls || ''}" data-tf="${tf}" style="${bv}">${f.html}</div>`;
+  });
+  const two = p.board || p.twoSided || p.id === 'back';
+  (SUBS[p.id] || []).forEach((u, k) => {
+    html += `<div class="sub" data-k="${k}" style="${two ? 'backface-visibility:hidden;' : ''}">${svg(u.vb, u.body())}</div>`;
+  });
+  // one mount per side, lying on the face: holds the raised components and the callout anchors
+  const z0 = p.board || p.twoSided ? hz : .3;
+  for (const side of two ? ['front', 'back'] : ['front']) {
+    const tf = side === 'back' ? `translateZ(${p.id === 'back' ? 0 : -z0}px) translateX(${px(p.w)}px) rotateY(180deg)` : `translateZ(${z0}px)`;
+    html += `<div class="mount ${side}" style="width:${px(p.w) * BR}px;height:${px(p.h) * BR}px;transform:${tf} scale3d(${1 / BR},${1 / BR},${1 / BR})">`;
+    for (const [sd, vb, list] of COMPS[p.id] || []) if (sd === side) for (const c of list)
+      html += boxHTML(c, px(p.w) / vb[0], px(p.h) / vb[1], (CO[p.id] || []).findIndex(o => o.side === side && o.hot !== undefined && o.hot === c.hot));
+    (CO[p.id] || []).forEach((c, k) => { if ((c.side === 'top' ? 'front' : c.side) === side)
+      html += `<i class="anc" data-c="${k}" style="left:${c.x * 100}%;top:${c.y * 100}%;transform:translateZ(${(c.z || 0) * BR}px)"></i>`; });
+    html += '</div>';
+  }
+  if (p.top) html += `<div class="edge">${p.top()}</div>`;
+  const [dw, dh] = DIMS[p.id] || ['', ''];
+  const dimsHtml = (dw ? `<div class="dimh"><span>${dw}</span></div>` : '') + (dh ? `<div class="dimv"><span>${dh}</span></div>` : '');
+  html += `<div class="dims f">${dimsHtml}</div><div class="dims b">${dimsHtml}</div>`;
+  html += `<div class="tag"><b>${String(i + 1).padStart(2, '0')}</b>${p.name}</div>`;
+  el.innerHTML = html;
+  device.appendChild(el);
+  p.el = el;
+  setRes(p, HR);
+});
+// the back shell's walls rise toward the front, so its inner face must stay visible from the front
+// corner guide rails (from back shell to front shell)
+for (const [x, y] of [[4, 6], [DW - 4, 6], [4, DH - 6], [DW - 4, DH - 6]]) {
+  const r = document.createElement('div');
+  r.className = 'rail';
+  device.appendChild(r);
+  rails.push({ el: r, x, y });
+}
+
+/* ---------- state + layout ---------- */
+const view = { rx: -16, ry: -52, t: 1, zoom: 1 };
+const PRESETS = {
+  exploded: { rx: -16, ry: -52, t: 1, zoom: 1 },
+  front: { rx: 0, ry: 0, t: 0, zoom: 1.7 },
+  three: { rx: -14, ry: -34, t: 0, zoom: 1.5 },
+  back: { rx: 0, ry: 180, t: 0, zoom: 1.7 },
+};
+let sel = -1;
+
+let focus = -1, flipped = false, separated = false, coSel = -1, savedView = null;
+function zOf(p, i) { return px(p.z) + ((PARTS.length - 1) / 2 - i) * GAP * view.t; }
+function focusK(p) { return Math.min(600 / px(p.h), 560 / px(p.w), 3.2); }
+const twoSided = p => !!(p.board || p.twoSided || p.id === 'back');
+// where the camera looks, in the part's own px: the part's centre, or the selected component
+function aim(p) {
+  const fk = focusK(p), c = coSel >= 0 ? CO[p.id][coSel] : null, W = px(p.w), H = px(p.h);
+  if (!c) return { x: W / 2, y: H / 2, z: 0, k: fk };
+  const k = Math.min(270 / ((c.w || .4) * W), 270 / ((c.h || .4) * H));
+  const back = c.side === 'back' && twoSided(p);
+  return { x: (back ? 1 - c.x : c.x) * W, y: c.y * H + (separated && c.dy || 0), z: (back ? -1 : 1) * ((c.z || 0) + (separated ? c.lift || 0 : 0)), k: Math.max(fk * 1.25, Math.min(fk * 3, k)) };
+}
+const upright = () => matchMedia('(max-width: 900px) and (orientation: portrait)').matches;   // a phone held upright
+function layout() {
+  const up = upright();
+  const fit = (up ? Math.min(innerWidth / 900, innerHeight / 1900) * (focus < 0 ? 1.4 - .4 * view.t : 1) : Math.min(innerWidth / 1750, innerHeight / 980)) * view.zoom;
+  const scene = document.getElementById('scene');
+  const a = focus >= 0 ? aim(PARTS[focus]) : null, kf = a ? a.k : 1;
+  document.body.classList.toggle('closed', focus < 0 && view.t < .15);
+  document.body.classList.toggle('comp', focus >= 0 && coSel >= 0);
+  scene.style.transform = `scale(${fit * kf})`;
+  scene.style.top = up ? focus >= 0 ? '32%' : document.body.classList.contains('tour') ? '42%' : '36%' : '50%';
+  scene.style.left = up ? '50%' : focus >= 0 ? '61%' : document.body.classList.contains('tour') ? '50%' : '47%';
+  if (focus >= 0) {
+    const p = PARTS[focus];
+    const cx = px(p.x - DW / 2) + a.x, cy = px(p.y - DH / 2) + a.y, cz = zOf(p, focus) + a.z;
+    device.style.setProperty('--k', focusK(p));
+    device.style.transform = `rotateX(${view.rx}deg) rotateY(${view.ry + (flipped ? 180 : 0)}deg) translate3d(${-cx}px,${-cy}px,${-cz}px)`;
+  } else {
+    device.style.transform = `rotateX(${view.rx}deg) rotateY(${view.ry}deg) translate3d(0px,0px,0px)`;
+  }
+  PARTS.forEach((p, i) => {
+    const z = zOf(p, i);
+    const away = focus >= 0 && i !== focus ? (i < focus ? 300 : -300) : 0;
+    p.el.style.transform = `translateZ(${z + away}px)`;
+    p.el.classList.toggle('gone', focus >= 0 && i !== focus);
+    p.el.classList.toggle('focused', i === focus);
+    p.el.querySelector('.tag').style.opacity = focus >= 0 ? 0 : Math.max(0, (view.t - .4) / .6);
+    const subs = SUBS[p.id] || [];
+    p.el.querySelectorAll('.sub').forEach(el => {
+      const u = subs[+el.dataset.k];
+      el.style.transform = (u.side === 'back' ? 'rotateY(180deg) ' : '') + (([y, zz]) => `translate3d(0,${y}px,${zz}px)`)(separated && i === focus ? u.sep : u.base) + ` scale(${1 / p.hr})`;
+    });
+  });
+  const turn = (view.ry + (focus >= 0 && flipped ? 180 : 0)) * Math.PI / 180, face = Math.cos(turn) * Math.cos(view.rx * Math.PI / 180);
+  PARTS.forEach((p, i) => {
+    const up = separated && i === focus;
+    if (twoSided(p)) {
+      p.el.querySelector('.mount.front').classList.toggle('away', !up && face < -.2);
+      p.el.querySelector('.mount.back').classList.toggle('away', !up && face > .2);
+    }
+    if (p.up === up) return;                    // only touch the components when the state changes
+    p.up = up;
+    p.el.classList.toggle('sep', up);
+    clearTimeout(p.sepT);
+    const wait = device.classList.contains('anim') && !document.body.classList.contains('still') && !/noanim/.test(location.search);
+    if (up) p.el.classList.add('lifted'); else p.el.classList.remove('lines');
+    const done = () => p.el.classList.toggle(up ? 'lines' : 'lifted', up);
+    if (wait) p.sepT = setTimeout(done, up ? 350 : 900); else done();
+    p.el.querySelectorAll('.box').forEach(el => { el.style.transform = `translateZ(${(+el.dataset.z + (up ? +el.dataset.lift : 0)) * BR}px)`; });
+    p.el.querySelectorAll('.anc').forEach(el => { const c = CO[p.id][+el.dataset.c];
+      el.style.transform = `translate3d(0,${(up && c.dy || 0) * BR}px,${((c.z || 0) + (up ? c.lift || 0 : 0)) * BR}px)`; });
+  });
+  const last = PARTS.length - 1, z0 = zOf(PARTS[last], last), z1 = zOf(PARTS[0], 0);
+  rails.forEach(r => {
+    Object.assign(r.el.style, { left: px(r.x - DW / 2) + 'px', top: px(r.y - DH / 2) + 'px', width: Math.max(0, z1 - z0) + 'px',
+      transform: `translateZ(${z0}px) rotateY(-90deg)`, opacity: view.t > .05 && focus < 0 ? 1 : 0 });
+  });
+  // scale bar for the close-up
+  const bar = document.getElementById('scaleBar');
+  bar.firstElementChild.style.width = 5 * S * fit * kf + 'px';
+  drawCallouts();
+}
+
+/* ---------- callouts: leader lines from anchors on the part to labels beside it ---------- */
+const coSvg = document.getElementById('coSvg'), coLabels = document.getElementById('coLabels');
+function drawCallouts() {
+  if (focus < 0) { coSvg.innerHTML = ''; coLabels.innerHTML = ''; return; }
+  const p = PARTS[focus], list = CO[p.id] || [];
+  const two = twoSided(p), comp = coSel >= 0;
+  const ry = (view.ry + (flipped ? 180 : 0)) * Math.PI / 180, rx = view.rx * Math.PI / 180;
+  const facing = Math.cos(ry) * Math.cos(rx) >= 0 ? 'front' : 'back';
+  const box = p.el.getBoundingClientRect();
+  const midX = box.left + box.width / 2;
+  const items = [];
+  list.forEach((c, k) => {
+    if (c.side === 'top' ? view.rx > -3 : two && c.side !== facing) return;
+    if (c.minor && !comp) return;
+    const a = p.el.querySelector(`.anc[data-c="${k}"]`);
+    if (!a) return;
+    const r = a.getBoundingClientRect();
+    items.push({ c, k, ax: r.left, ay: r.top, col: r.left < midX ? 'L' : 'R' });
+  });
+  if (comp) return drawNear(items);
+  // labels in two columns beside the part; spread vertically so they never overlap
+  for (const col of ['L', 'R']) {
+    const its = items.filter(o => o.col === col).sort((a, b) => a.ay - b.ay);
+    let y = 130;
+    its.forEach(o => { o.ly = Math.max(o.ay, y); y = o.ly + 58; });
+    const over = y - 58 - (innerHeight - 70);
+    if (over > 0) its.forEach(o => o.ly -= over);
+  }
+  // reuse label elements
+  const want = new Set(items.map(o => String(o.k)));
+  [...coLabels.children].forEach(el => { if (!want.has(el.dataset.c)) el.remove(); });
+  let lines = '';
+  items.forEach(o => {
+    let el = coLabels.querySelector(`.co[data-c="${o.k}"]`);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'co'; el.dataset.c = o.k;
+      el.onclick = () => selectComp(o.k);
+      coLabels.appendChild(el);
+    }
+    el.classList.remove('near');
+    el.innerHTML = o.col === 'L' ? `${o.c.label}<i>+</i>` : `<i>+</i>${o.c.label}`;
+    el.classList.toggle('on', coSel === o.k);
+    const w = el.offsetWidth, gap = 70;
+    const x0 = o.col === 'L' ? Math.min(box.left - gap, o.ax - 40) : Math.max(box.right + gap, o.ax + 40);
+    const panelR = document.getElementById('fpanel').getBoundingClientRect().right + 24;
+    const lx = o.col === 'L' ? Math.max(panelR, x0 - w) : x0;
+    el.style.left = lx + 'px'; el.style.top = (o.ly - 30) + 'px';
+    const hl = coSel === o.k;
+    const stroke = hl ? 'var(--accent)' : 'rgba(233,231,227,.75)';
+    const xe = o.col === 'L' ? lx + w : lx;
+    lines += `<path d="M${lx},${o.ly} H${lx + w} M${xe},${o.ly} L${o.ax},${o.ay}" stroke="${stroke}" stroke-width="1.2" fill="none"/>`;
+    lines += `<circle cx="${o.ax}" cy="${o.ay}" r="${hl ? 7 : 5.5}" fill="none" stroke="${stroke}" stroke-width="1.2"/><circle cx="${o.ax}" cy="${o.ay}" r="2.6" fill="${hl ? 'var(--accent)' : '#fff'}"/>`;
+  });
+  coSvg.innerHTML = lines;
+}
+// close-up: a marker on the selected component, small clickable labels on its neighbours
+function drawNear(items) {
+  const left = document.getElementById('fpanel').getBoundingClientRect().right + 60;
+  const vis = items.filter(o => o.k === coSel || (o.ax > left && o.ax < innerWidth - 130 && o.ay > 110 && o.ay < innerHeight - 60));
+  const want = new Set(vis.filter(o => o.k !== coSel).map(o => String(o.k)));
+  [...coLabels.children].forEach(el => { if (!want.has(el.dataset.c)) el.remove(); });
+  let s = '';
+  vis.forEach(o => {
+    if (o.k === coSel) {
+      const bx = [...PARTS[focus].el.querySelectorAll(`.box[data-c="${o.k}"] .bx`)].map(e => e.getBoundingClientRect());
+      if (!bx.length) { s += `<circle cx="${o.ax}" cy="${o.ay}" r="9" fill="none" stroke="var(--accent)" stroke-width="1.4"/><circle cx="${o.ax}" cy="${o.ay}" r="3" fill="var(--accent)"/>`; return; }
+      // corner brackets around the component
+      const m = 12, l = 20, x0 = Math.min(...bx.map(r => r.left)) - m, y0 = Math.min(...bx.map(r => r.top)) - m, x1 = Math.max(...bx.map(r => r.right)) + m, y1 = Math.max(...bx.map(r => r.bottom)) + m;
+      s += `<path d="M${x0},${y0 + l} V${y0} H${x0 + l} M${x1 - l},${y0} H${x1} V${y0 + l} M${x1},${y1 - l} V${y1} H${x1 - l} M${x0 + l},${y1} H${x0} V${y1 - l}" fill="none" stroke="var(--accent)" stroke-width="1.8"/>`;
+      return;
+    }
+    let el = coLabels.querySelector(`.co[data-c="${o.k}"]`);
+    if (!el) { el = document.createElement('div'); el.dataset.c = o.k; el.onclick = () => selectComp(o.k); coLabels.appendChild(el); }
+    el.className = 'co near'; el.innerHTML = `<i>+</i>${o.c.near || o.c.label}`;
+    el.style.left = o.ax + 8 + 'px'; el.style.top = o.ay - 13 + 'px';
+    s += `<circle cx="${o.ax}" cy="${o.ay}" r="3" fill="#fff"/>`;
+  });
+  coSvg.innerHTML = s;
+}
+function settle(ms = 1000) {
+  const t0 = performance.now();
+  const f = () => { drawCallouts(); if (performance.now() - t0 < ms) requestAnimationFrame(f); };
+  requestAnimationFrame(f);
+}
+
+/* ---------- info panel + nav ---------- */
+function renderInfo() {
+  const info = document.getElementById('info');
+  const i = sel < 0 ? -1 : sel;
+  if (i < 0) {
+    info.innerHTML = `<h2>iPod Video 5.5G</h2><div class="sub">2006 · PortalPlayer PP5021C · 64 MB · Rockbox</div>
+      <h3>This iPod</h3><ul><li>Hard drive swapped for an <b>iFlash + 64 GB SD</b>.</li><li>Battery swapped for <b>~3000 mAh</b>: 51.2 h of playback.</li><li>Hold switch broken → software key lock (⏮ + ⏭).</li><li>Runs a custom Rockbox (v4.0 + 8 patches).</li></ul>
+      <h3>Try it</h3><ul><li>In the <b>Front</b> view the iPod works: drag around the wheel, or scroll over it, and press its buttons. Hold MENU for the quick screen.</li><li>Keys: ↑ ↓ Enter, M = menu, Space = play, L = key lock.</li></ul>
+      <div class="hint">Click a part to explore it. Drag to rotate.</div>`;
+  } else {
+    const p = PARTS[i];
+    info.innerHTML = `<h2>${p.name}</h2><div class="sub">${p.info.sub}</div>` +
+      p.info.sections.map(([h, items]) => `<h3>${h}</h3><ul>${items.map(t => `<li>${t}</li>`).join('')}</ul>`).join('');
+  }
+}
+function select(i) { if (i >= 0) enterFocus(i); else renderInfo(); }
+document.getElementById('prev').onclick = () => enterFocus(PARTS.length - 1);
+document.getElementById('next').onclick = () => enterFocus(0);
+
+/* ---------- focus mode ---------- */
+const FOCUS_VIEW = { rx: -9, ry: -20, zoom: 1 };
+const SEP_VIEW = { rx: -24, ry: -27, zoom: 1.12 };
+const partView = () => separated && PARTS[focus].board ? SEP_VIEW : FOCUS_VIEW;
+const COMP_VIEW = { rx: -24, ry: -26, zoom: 1 }, TOP_VIEW = { rx: -62, ry: -10, zoom: 1 };   // TOP_VIEW: things on the top edge
+let sharpT = 0;
+function selectComp(k) {          // k = index in CO, -1 = back to the whole part
+  const p = PARTS[focus], c = CO[p.id][k];
+  clearTimeout(sharpT);
+  coSel = c ? k : -1;
+  if (c) { if (twoSided(p)) flipped = c.side === 'back'; Object.assign(view, c.side === 'top' ? TOP_VIEW : COMP_VIEW); } else Object.assign(view, partView());
+  device.classList.add('anim');
+  renderFocus(); layout(); settle(1100);
+  // sharpen once the camera has arrived (a redraw during the move would stutter)
+  sharpT = setTimeout(() => { if (focus >= 0 && PARTS[focus] === p) { device.classList.remove('anim'); setRes(p, coSel >= 0 ? 8 : HR); layout(); } }, 1000);
+}
+function stepComp(d) {
+  const n = CO[PARTS[focus].id].length;
+  selectComp((coSel + d + n) % n);
+}
+let movingT = 0;
+function moving() {                     // parts are travelling: no hover glow
+  document.body.classList.add('moving');
+  clearTimeout(movingT); movingT = setTimeout(() => document.body.classList.remove('moving'), 950);
+}
+function enterFocus(i) {
+  moving();
+  stopGlide();
+  clearTimeout(sharpT); if (focus >= 0) setRes(PARTS[focus], HR);
+  if (focus < 0) savedView = { ...view };
+  focus = i; flipped = false; separated = false; coSel = -1;
+  Object.assign(view, FOCUS_VIEW);
+  document.body.classList.add('focus');
+  device.classList.add('anim');
+  renderFocus(); layout(); settle(1100);
+}
+function exitFocus() {
+  if (focus < 0) return;
+  moving();
+  clearTimeout(sharpT); setRes(PARTS[focus], HR);
+  focus = -1; flipped = false; separated = false; coSel = -1;
+  if (savedView) Object.assign(view, savedView);
+  document.body.classList.remove('focus');
+  device.classList.add('anim');
+  renderInfo(); layout();
+}
+function renderFocus() {
+  const p = PARTS[focus];
+  document.getElementById('fpCount').textContent = `Part ${String(focus + 1).padStart(2, '0')} / ${String(PARTS.length).padStart(2, '0')}`;
+  document.getElementById('fpName').textContent = p.name;
+  document.getElementById('fpSep').disabled = !SUBS[p.id];
+  document.getElementById('fpSep').classList.toggle('on', separated);
+  document.getElementById('fpFlip').classList.toggle('on', flipped);
+  document.getElementById('fpRef').disabled = !DETAILS[p.id];
+  const body = document.getElementById('fpBody');
+  const c = coSel >= 0 ? CO[p.id][coSel] : null;
+  const cl = document.getElementById('fpClose');
+  cl.textContent = c ? '←' : '✕'; cl.title = c ? `Back to ${p.name} (Esc)` : 'Back to overview (Esc)';
+  if (c) {
+    document.getElementById('fpCount').textContent = `${p.name} ${String(coSel + 1).padStart(2, '0')} / ${String(CO[p.id].length).padStart(2, '0')}`;
+    document.getElementById('fpName').textContent = c.near || c.label;
+    body.innerHTML = `<div class="cot"><b>${c.nm}</b>${c.ref ? `<span class="mono" style="color:var(--muted)">${c.ref}</span>` : ''}<span class="badge ${c.c}">${c.c.toUpperCase()}</span></div><div>${c.d}</div>
+      <span class="back" id="fpBack">← ${p.name}</span>`;
+    document.getElementById('fpBack').onclick = () => selectComp(-1);
+  } else {
+    body.innerHTML = `<div class="sub">${p.info.sub}</div>` +
+      p.info.sections.map(([h, items]) => `<h3>${h}</h3><ul>${items.map(t => `<li>${t}</li>`).join('')}</ul>`).join('');
+  }
+}
+document.getElementById('fpClose').onclick = () => coSel >= 0 ? selectComp(-1) : exitFocus();
+document.getElementById('fpPrev').onclick = () => coSel >= 0 ? stepComp(-1) : enterFocus((focus + PARTS.length - 1) % PARTS.length);
+document.getElementById('fpNext').onclick = () => coSel >= 0 ? stepComp(1) : enterFocus((focus + 1) % PARTS.length);
+document.getElementById('fpFlip').onclick = () => { flipped = !flipped; if (coSel >= 0) return selectComp(-1); device.classList.add('anim'); renderFocus(); layout(); settle(1100); };
+document.getElementById('fpSep').onclick = () => { separated = !separated; if (coSel < 0) Object.assign(view, partView()); device.classList.add('anim'); renderFocus(); layout(); settle(1100); };
+document.getElementById('fpRef').onclick = () => { if (DETAILS[PARTS[focus].id]) openDetail(PARTS[focus].id); };
+
+/* ---------- presets / explode / color ---------- */
+function setView(name) {
+  stopGlide();
+  Object.assign(view, PRESETS[name]);
+  document.getElementById('explode').value = view.t;
+  document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === name));
+  device.classList.add('anim');
+  exitFocus();
+  layout();
+}
+document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
+// Explode amount, 0 = assembled, 1 = exploded. The closed iPod is shown larger, as in the view presets.
+const fitZoom = t => 1.6 - .6 * t;
+function setExplode(t) {
+  view.zoom = Math.max(.5, Math.min(2.5, view.zoom * fitZoom(t) / fitZoom(view.t)));
+  view.t = t;
+  document.getElementById('explode').value = t;
+  device.classList.remove('anim'); layout();
+  document.querySelectorAll('[data-view]').forEach(b => b.classList.remove('on'));
+}
+let glideTo = null, glideAt = 0;         // scrolling sets a target, the view glides to it
+function stopGlide() { glideTo = null; }
+function scrollExplode(d) {
+  const idle = glideTo === null;
+  glideTo = Math.max(0, Math.min(1, (idle ? view.t : glideTo) + d));
+  if (idle) { glideAt = performance.now(); requestAnimationFrame(glide); }
+}
+function glide(now) {
+  if (glideTo === null) return;
+  const left = glideTo - view.t, dt = Math.max(0, Math.min(50, now - glideAt));
+  glideAt = now;
+  if (Math.abs(left) < .002) { const t = glideTo; stopGlide(); if (t !== view.t) setExplode(t); return; }
+  setExplode(view.t + left * (1 - Math.exp(-dt / 90)));
+  requestAnimationFrame(glide);
+}
+document.getElementById('explode').oninput = e => { stopGlide(); setExplode(+e.target.value); };
+document.querySelectorAll('[data-color]').forEach(b => b.onclick = () => {
+  document.body.classList.toggle('black', b.dataset.color === 'black');
+  document.querySelectorAll('[data-color]').forEach(x => x.classList.toggle('on', x === b));
+});
+
+/* ---------- drag rotate, wheel zoom, click select ---------- */
+const stage = document.getElementById('stage');
+let drag = null;
+const closed = () => focus < 0 && view.t < .15;           // the iPod is assembled, so its buttons work
+// Worked out from the position, because browsers disagree on what is on top in 3D. Returns the button:
+// the centre, or a quarter of the ring (as on the real wheel), or null outside the wheel.
+function onWheel(e) {
+  const { a, r } = wheelAngle(e);
+  if (r > .5 || Math.cos(view.ry * Math.PI / 180) < .1) return null;
+  return r < .17 ? 'select' : ['next', 'play', 'prev', 'menu'][(Math.round(a / 90) + 4) % 4];
+}
+function wheelAngle(e) {
+  const r = PARTS[1].el.querySelector('.face').getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+  return { a: Math.atan2(y, x) * 180 / Math.PI, r: Math.hypot(x, y) };
+}
+// touching the click wheel: short press, long press, or turning a finger around the ring
+function startWheel(e, b) {
+  const w = wheelAngle(e);
+  drag = { wheel: true, b, a: w.a, acc: 0, ring: b !== 'select', turned: false, held: false };
+  if (drag.b) flash(drag.b, true);
+  const d = drag;
+  d.timer = setTimeout(() => {
+    if (d.turned || !d.b) return;
+    d.held = true;
+    if (d.b === 'prev' || d.b === 'next') { const go = () => ipodSeek(d.b === 'next' ? 5 : -5); go(); d.repeat = setInterval(go, 200); }
+    else ipodHold(d.b);
+  }, 600);
+}
+function turnWheel(e) {
+  if (!drag.ring || drag.held) return;
+  const { a } = wheelAngle(e);
+  drag.acc += ((a - drag.a + 540) % 360) - 180; drag.a = a;
+  const step = 15, n = Math.trunc(drag.acc / step);
+  if (!n) return;
+  drag.acc -= n * step;
+  if (!drag.turned) { drag.turned = true; if (drag.b) flash(drag.b, false); }
+  ipodTurn(n);
+}
+function endWheel(press) {
+  const d = drag; drag = null;
+  clearTimeout(d.timer); clearInterval(d.repeat);
+  if (d.b) flash(d.b, false);
+  if (press && d.b && !d.turned && !d.held) ipodPress(d.b);
+}
+function flash(b, on) { const g = document.querySelector(`.wb[data-b="${b}"]`); if (g) g.style.opacity = on ? .55 : 1; }
+stage.addEventListener('pointercancel', () => { if (drag && drag.wheel) endWheel(false); drag = null; stage.classList.remove('dragging'); });
+stage.addEventListener('pointerdown', e => {
+  if (drag || e.button) return;
+  const hit = closed() && onWheel(e);
+  if (hit) { stage.setPointerCapture(e.pointerId); startWheel(e, hit); return; }
+  drag = { x: e.clientX, y: e.clientY, rx: view.rx, ry: view.ry, moved: false };
+  stage.setPointerCapture(e.pointerId);
+});
+stage.addEventListener('pointermove', e => {
+  if (!drag) return;
+  if (drag.wheel) return turnWheel(e);
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+  if (!drag.moved) { drag.moved = true; stage.classList.add('dragging'); device.classList.remove('anim'); document.querySelectorAll('[data-view]').forEach(b => b.classList.remove('on')); }
+  view.ry = drag.ry + dx * .35;
+  view.rx = Math.max(-80, Math.min(80, drag.rx - dy * .3));
+  layout();
+});
+stage.addEventListener('pointerup', e => {
+  if (drag && drag.wheel) return endWheel(true);
+  stage.classList.remove('dragging');
+  const d = drag; drag = null;
+  if (!d || d.moved) return;
+  // a click: find what is under the pointer (pointer capture retargets the event)
+  stage.releasePointerCapture(e.pointerId);
+  const hit = document.elementFromPoint(e.clientX, e.clientY);
+  const part = hit && hit.closest('.part');
+  if (focus < 0) { if (part) enterFocus(+part.dataset.i); return; }
+  const box = hit && hit.closest('.box');
+  if (box && +box.dataset.c >= 0) selectComp(+box.dataset.c);
+});
+let wheelAcc = 0, lastScroll = -1e4;
+stage.addEventListener('wheel', e => {
+  e.preventDefault();
+  // over the click wheel of the closed iPod: scroll through its menus (unless the parts are still moving)
+  if (closed() && glideTo === null && performance.now() - lastScroll > 400 && !e.ctrlKey && !e.metaKey && onWheel(e)) {
+    wheelAcc += e.deltaY * (e.deltaMode ? 33 : 1);
+    const n = Math.trunc(wheelAcc / 90);
+    if (n) { wheelAcc -= n * 90; ipodTurn(n); }
+    return;
+  }
+  if (focus < 0 && !e.ctrlKey && !e.metaKey) {
+    lastScroll = performance.now();      // overview: scroll down = explode, up = assemble
+    const d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+    scrollExplode(Math.max(-.15, Math.min(.15, d / 900)));
+    return;
+  }
+  view.zoom = Math.max(.5, Math.min(2.5, view.zoom * Math.exp(-Math.max(-60, Math.min(60, e.deltaY * (e.deltaMode ? 33 : 1))) * .0013)));
+  device.classList.remove('anim'); layout();
+}, { passive: false });
+addEventListener('resize', layout);
+stage.addEventListener('transitionend', () => drawCallouts());
+
+/* ---------- detail view overlay (board, iFlash) ---------- */
+// Photos are placed in each drawing's viewBox so the hotspots line up; `free` = shown as-is.
+const DETAILS = {
+  board: { title: 'Logic board', sub: '820-1975-A · ©2006 · iPod Video 5.5G', sides: [
+    { label: 'Chip side', vb: [545, 485], tex: TEX.boardBack, body: boardBackBody, hot: BACK_HOT, k: 1, photos: [] },
+    { label: 'Button side', vb: [1024, 878], tex: TEX.boardFront, body: () => boardFrontBody() + boardPlateBody(), hot: FRONT_HOT, k: 1.8, photos: [] } ] },
+  iflash: { title: 'iFlash-Solo v1', sub: 'SD → ATA adapter · Lexar 800x PRO 64 GB', sides: [
+    { label: 'Component side', vb: [660, 860], tex: TEX.iflashFront, body: () => iflashFrontBody() + lexarCardBody() + slotCoverBody(), hot: IFLASH_FRONT_HOT, k: 1.6, photos: [] },
+    { label: 'Back', vb: [660, 860], tex: TEX.iflashBack, body: iflashBackBody, hot: IFLASH_BACK_HOT, k: 1.6, photos: [] } ] },
+};
+const bv = { key: 'board', side: 0, photo: -2 };
+function renderDetail() {
+  const D = DETAILS[bv.key], sd = D.sides[bv.side], ph = sd.photos[bv.photo];
+  document.getElementById('bvTitle').textContent = D.title;
+  document.getElementById('bvSub').textContent = D.sub;
+  document.getElementById('bvSides').innerHTML = D.sides.map((x, i) => `<button data-side="${i}" class="${i === bv.side ? 'on' : ''}">${x.label}</button>`).join('');
+  document.getElementById('bvPhotos').innerHTML = `<button data-photo="-2" class="${bv.photo === -2 ? 'on' : ''}">Drawing</button>` + (sd.tex ? `<button data-photo="-1" class="${bv.photo === -1 ? 'on' : ''}">Photo-real</button>` : '') +
+    sd.photos.map((x, i) => `<button data-photo="${i}" class="${i === bv.photo ? 'on' : ''}">${x.label}</button>`).join('');
+  const box = document.getElementById('bvSvg');
+  const [w, h] = sd.vb;
+  box.style.width = `min(100%, ${(86 * w / h).toFixed(1)}vh)`;
+  if (ph && ph.free) {
+    box.innerHTML = `<img src="${ph.href}" style="display:block;max-width:100%;max-height:86vh;margin:auto">`;
+  } else {
+    const body = ph ? `<image href="${ph.href}" x="${ph.x}" y="${ph.y}" width="${ph.w}" height="${ph.h}" preserveAspectRatio="none"/>` : bv.photo === -2 ? sd.body() : sd.tex;
+    box.innerHTML = svg(`0 0 ${w} ${h}`, body + hotspots(sd.hot, sd.k), 'xMidYMid meet');
+  }
+  document.getElementById('bvList').innerHTML = sd.hot.map((x, i) =>
+    `<div class="hs" data-i="${i}"><div class="t"><span class="n">${i + 1}</span><span class="nm">${x.nm}</span>${x.ref ? `<span class="mono" style="color:var(--muted);font-size:12px">${x.ref}</span>` : ''}<span class="badge ${x.c}">${x.c.toUpperCase()}</span></div><div class="d">${x.d}</div></div>`).join('');
+  const hl = (i, on) => document.querySelectorAll(`#bvSvg .hot[data-i="${i}"], #bvList .hs[data-i="${i}"]`).forEach(x => x.classList.toggle('hl', on));
+  document.querySelectorAll('#bvSvg .hot, #bvList .hs').forEach(x => {
+    x.addEventListener('mouseenter', () => hl(x.dataset.i, true));
+    x.addEventListener('mouseleave', () => hl(x.dataset.i, false));
+  });
+  document.querySelectorAll('#bvSvg .hot').forEach(x => x.addEventListener('mouseenter', () =>
+    document.querySelector(`#bvList .hs[data-i="${x.dataset.i}"]`).scrollIntoView({ block: 'nearest', behavior: 'smooth' })));
+}
+function openDetail(key) {
+  if (key !== bv.key) Object.assign(bv, { key, side: 0, photo: -2 });
+  document.getElementById('boardView').classList.add('open');
+  renderDetail();
+}
+document.getElementById('boardBtn').onclick = () => enterFocus(0);
+document.getElementById('bvClose').onclick = () => document.getElementById('boardView').classList.remove('open');
+document.getElementById('bvRight').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.side) { bv.side = +b.dataset.side; bv.photo = -2; renderDetail(); }
+  if (b.dataset.photo) { bv.photo = +b.dataset.photo; renderDetail(); }
+});
+addEventListener('keydown', e => {
+  const modal = document.getElementById('boardView').classList.contains('open');
+  if (e.key === 'Escape') { if (modal) document.getElementById('boardView').classList.remove('open'); else document.getElementById('fpClose').click(); return; }
+  if (modal || e.ctrlKey || e.metaKey || e.altKey) return;
+  // the iPod's own keys: when it is closed, or when looking at its screen
+  if ((closed() || (focus >= 0 && PARTS[focus].id === 'lcd')) && !e.target.matches?.(':focus-visible, input')) {
+    const turn = { ArrowUp: -1, ArrowDown: 1 }[e.key], b = { Enter: 'select', m: 'menu', Backspace: 'menu', ' ': 'play' }[e.key];
+    if (turn || b || e.key === 'l') {
+      e.preventDefault();
+      if (document.activeElement !== document.body) document.activeElement.blur();
+      if (turn) ipodTurn(turn); else if (!e.repeat) { if (b) ipodPress(b); else ipodLock(); }
+      return;
+    }
+  }
+  if (focus >= 0) {
+    if (e.key === 'ArrowRight') document.getElementById('fpNext').click();
+    if (e.key === 'ArrowLeft') document.getElementById('fpPrev').click();
+    if (e.key === 'f') document.getElementById('fpFlip').click();
+    if (e.key === 's') document.getElementById('fpSep').click();
+  } else {
+    if (e.key === 'ArrowRight') enterFocus(0);
+    if (e.key === 'ArrowLeft') enterFocus(PARTS.length - 1);
+  }
+});
+
+/* ---------- intro ---------- */
+let introOff = null;                    // ends the running intro
+function playIntro() {
+  if (introOff) introOff();
+  document.body.classList.add('still');
+  setView('front');
+  const box = i => PARTS[i].el.getBoundingClientRect(), f = box(0), w = box(1), l = box(2), k = f.width / DW;   // k = px per mm
+  const L = f.left, R_ = f.right, Tp = f.top, B = f.bottom, cx = w.left + w.width / 2, cy = w.top + w.height / 2, r = w.width / 2;
+  let g = '';
+  // pathLength=1: every line draws itself with the same animation, whatever its length
+  const line = (d, at, cls = '', dur = .8) => { g += `<path class="ln ${cls}" pathLength="1" d="${d}" style="animation-delay:${at}s;animation-duration:${dur}s"/>`; };
+  const rect = (x, y, W, H, q) => `M${x + W / 2},${y} H${x + W - q} a${q},${q} 0 0 1 ${q},${q} V${y + H - q} a${q},${q} 0 0 1 ${-q},${q} H${x + q} a${q},${q} 0 0 1 ${-q},${-q} V${y + q} a${q},${q} 0 0 1 ${q},${-q} Z`;
+  const text = (x, y, t, at, turn) => { g += `<text class="tx" x="${x}" y="${y}" ${turn ? `transform="rotate(-90 ${x} ${y})"` : ''} style="animation-delay:${at}s">${t}</text>`; };
+  // 1. construction lines
+  for (const [i, x] of [L, cx, R_].entries()) line(`M${x},0 V${innerHeight}`, i * .07, 'gd');
+  for (const [i, y] of [Tp, cy, B].entries()) line(`M0,${y} H${innerWidth}`, .1 + i * .07, 'gd');
+  // 2. dimensions
+  const dy = B + 30, dx = L - 34;
+  line(`M${L},${dy - 6} v12 M${L},${dy} H${R_} M${R_},${dy - 6} v12`, .45, '', .5); text(cx, dy + 22, '61.8 mm', .7);
+  line(`M${dx - 6},${Tp} h12 M${dx},${Tp} V${B} M${dx - 6},${B} h12`, .5, '', .5); text(dx - 12, (Tp + B) / 2, '103.5 mm', .75, true);
+  // 3. the front, the window, the wheel
+  line(rect(L, Tp, f.width, f.height, 6 * k), .6, '', 1);
+  line(rect(L + WIN.x * k, Tp + WIN.y * k, WIN.w * k, WIN.h * k, .8 * k), .85);
+  const circle = q => `M${cx},${cy - q} a${q},${q} 0 1 1 -.01,0`;
+  line(circle(r), 1); line(circle(r * .33), 1.2, '', .6);
+  // 4. what is inside: board, iFlash, battery (gone again once the front is filled in)
+  g += '<g class="inner">';
+  for (const [i, n] of [3, 4, 5].entries()) { const b = box(n);
+    line(n === 4 ? `M${IF_OUTLINE.slice(1).replace(/[\d.]+,[\d.]+/g, m => { const [x, y] = m.split(',').map(Number); return `${(b.left + x / 660 * b.width).toFixed(1)},${(b.top + y / 860 * b.height).toFixed(1)}`; }).replace(/([VH])([\d.]+)/g, (m, c, v) => c + (c === 'H' ? b.left + v / 660 * b.width : b.top + v / 860 * b.height).toFixed(1))}`
+      : rect(b.left, b.top, b.width, b.height, 1.2 * k), 1.15 + i * .12, 'in', .7); }
+  g += '</g>';
+  const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  el.id = 'intro'; el.innerHTML = g;
+  document.body.appendChild(el);
+  document.body.classList.add('intro');
+
+  const skip = e => {
+    if (tourStop && e.type !== 'resize') return;      // the presentation handles its own keys
+    if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+    if (e.type !== 'resize' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); }
+    introOff();
+  };
+  const events = ['pointerdown', 'keydown', 'wheel', 'resize'];
+  events.forEach(t => addEventListener(t, skip, { capture: true, passive: false }));
+  const timer = setTimeout(() => introOff(), 2750);
+  introOff = () => {                    // the sketch fades while the iPod opens
+    introOff = null;
+    clearTimeout(timer);
+    events.forEach(t => removeEventListener(t, skip, { capture: true }));
+    document.body.classList.remove('intro', 'still');
+    el.classList.add('out'); setTimeout(() => el.remove(), 700);
+    setView('exploded');
+  };
+}
+document.getElementById('replay').onclick = e => { e.currentTarget.blur(); playIntro(); };
+
+</script>
+<script src="tour.js"></script>
+<script>
+/* ---------- go ---------- */
+drawScreen();
+renderInfo();
+layout();
+if (new URLSearchParams(location.search).get('noanim')) { const st0 = document.createElement('style'); st0.textContent = '*{transition:none!important}'; document.head.appendChild(st0); }
+// URL options for quick checks: ?view=front&focus=3&flip=1&sep=1&co=0&color=black&detail=board&side=0&photo=1&keys=menu,down,select
+// ?tour=0 starts the presentation, 1-7 from that part, 8 only the ending (no sound unless the browser allows autoplay)
+// ?intro=1500 stops the intro at that moment (ms)
+{
+  const q = new URLSearchParams(location.search);
+  device.classList.remove('anim');
+  if (q.get('color') === 'black') document.querySelector('[data-color="black"]').click();
+  if (q.get('view')) setView(q.get('view'));
+  if (q.get('focus')) { enterFocus(+q.get('focus')); if (q.get('flip')) document.getElementById('fpFlip').click(); if (q.get('sep')) document.getElementById('fpSep').click(); if (q.get('co')) { selectComp(+q.get('co')); clearTimeout(sharpT); setRes(PARTS[focus], 8); } device.classList.remove('anim'); layout(); }
+  if (q.get('detail')) { openDetail(q.get('detail')); bv.side = +(q.get('side') || 0); bv.photo = +(q.get('photo') ?? -2); renderDetail(); }
+  for (const k of (q.get('keys') || '').split(',')) if (k) ({ up: () => ipodTurn(-1), down: () => ipodTurn(1), quick: () => ipodHold('menu'), lock: ipodLock }[k] || (() => ipodPress(k)))();
+  if (q.get('view')) { device.classList.remove('anim'); layout(); }
+  if (q.get('tour')) playTour(+q.get('tour'));
+  else if (q.get('intro')) {
+    playIntro();
+    const off = setInterval(() => {}, 1e6); for (let i = 0; i <= off; i++) clearTimeout(i);
+    document.getAnimations().forEach(a => { a.pause(); a.currentTime = +q.get('intro'); });
+  } else if (!location.search && !matchMedia('(prefers-reduced-motion: reduce)').matches) playIntro();
+}
+</script>
+</body>
+</html>

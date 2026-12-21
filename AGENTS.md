@@ -46,6 +46,7 @@ ipod_rockbox/            outer git repo (branch main)
 ├── toolchain/           (ignored) cross-compiler, RBDEV_PREFIX for tools/rockboxdev.sh
 ├── build/               (ignored) target build dir for ipodvideo
 ├── build-sim/           (ignored) simulator build dir
+├── site/                GENERATED copy of the exploded-view page, published on GitHub Pages
 ├── README.md            GitHub front page; the video and its preview are in docs/media/
 └── backups/             (ignored) copies of the iPod's .rockbox/
 ```
@@ -285,6 +286,9 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
 - 2026-12-21: README.md added, with a video of the iPod's exploded view (`docs/media/`). It's made by a separate local project,
   `~/Documents/ipod_exploded` (see its AGENT.md): `node tools/video/record.mjs` there, then compress to < 10 MB. The video still says
   51.2 h and build `1deff32ec1`: make it again when the build is final.
+- 2026-12-21: the exploded view itself is public at **https://luca037.github.io/ipod_rockbox/** (GitHub Pages; this repo stays private, only `site/` is
+  published, by `.github/workflows/pages.yml` on every push that changes it). Don't edit `site/` by hand: change `~/Documents/ipod_exploded`,
+  then `python3 tools/site/build.py ~/Documents/ipod_rockbox/site` there.
 
 ## Backlog
 

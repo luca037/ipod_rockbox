@@ -2,7 +2,7 @@
 
 [![Exploded view of the iPod: click to open the full video](docs/media/preview.webp)](docs/media/presentation.mp4)
 
-<p align="center"><a href="docs/media/presentation.mp4">▶ Full video, 89 s, with sound</a></p>
+<p align="center"><a href="docs/media/presentation.mp4">▶ Full video, 89 s, with sound</a> · <a href="https://luca037.github.io/ipod_rockbox/">Try the interactive version</a></p>
 
 A custom [Rockbox](https://www.rockbox.org) build for a 2006 iPod with an iFlash SD adapter, a 64 GB SD card and a
 ~3000 mAh battery. The main goal is **battery life**: measure where the power goes, then reduce it.
