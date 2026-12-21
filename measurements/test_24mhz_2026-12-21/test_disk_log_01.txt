@@ -1,0 +1,6 @@
+test_disk WRITE&VERIFY
+CPU clock: 80000000 Hz
+----------------------
+Data size: 307200KB
+Cmp 10573KB, 10573KB left
+Test passed.

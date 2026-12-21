@@ -277,6 +277,9 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   Before it: full backup `backups/rockbox-1deff32ec1-261215-two-core-v2/`; diagnostic codecs/plugin removed from the iPod.
   **To check on the device:** test_disk "Write & verify", test_codec with boost off (expect ~146 % / ~143 % with DSP), playback, boosted % in Power stats;
   then `fsck.vfat -n`, then a battery run from a full charge with Battery Bench. `build/` still holds `custom`.
+- 2026-12-21: **24 MHz firmware passes its checks** (`measurements/test_24mhz_2026-12-21/`): test_disk write & verify OK, test_codec 143.5 % / 140.1 % with DSP at a
+  real 24.0 MHz (~81 % busy with overhead), normal use fine. Still to see: "CPU boosted" during playback (Power stats), expected a few %. **Next: battery run** from a
+  full wall charge with Battery Bench started first; compare with the 51.2 h run of `custom` (2026-12-11) over equal voltages.
 
 ## Backlog
 
