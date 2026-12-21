@@ -1,7 +1,7 @@
 # Publishes site/ (and nothing else of this repo) at https://luca037.github.io/ipod_rockbox/
 name: Publish the exploded view
 on:
-  push: { branches: [main], paths: [site/**, .github/workflows/pages.yml] }
+  push: { branches: [main], paths: [site/**, docs/media/presentation.mp4, .github/workflows/pages.yml] }
   workflow_dispatch:
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: pages }
@@ -11,6 +11,7 @@ jobs:
     environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
     steps:
       - uses: actions/checkout@v4
+      - run: cp docs/media/presentation.mp4 site/      # shown by phone.html
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }
       - id: d

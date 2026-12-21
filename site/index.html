@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="favicon.png" type="image/png">
+<script>if (matchMedia('(hover: none) and (pointer: coarse)').matches) { location.replace('phone.html'); window.stop(); }</script>   <!-- the page crashes Safari on an iPhone -->
 <meta name="description" content="An interactive exploded view of an iPod Video 5.5G running a custom Rockbox build.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>iPod Video 5.5G · exploded</title>
@@ -55,7 +58,7 @@
   header p { margin: 2px 0 0; color: var(--muted); font-size: 12px; letter-spacing: .08em; }
 
   /* ---------- 3D stage ---------- */
-  #stage { position: fixed; inset: 0; perspective: 2600px; perspective-origin: 50% 45%; cursor: grab; touch-action: none; }
+  #stage { position: fixed; inset: 0; perspective: 2600px; perspective-origin: 50% 45%; cursor: grab; }
   #stage.dragging { cursor: grabbing; }
   #scene { position: absolute; left: 47%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; }
   #device { position: absolute; width: 0; height: 0; transform-style: preserve-3d; }
@@ -242,33 +245,6 @@
   #bvClose { position: absolute; top: 24px; left: 28px; }
   #bvRight .lbl { color: var(--muted); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; margin: -6px 0 6px; }
   .note { color: var(--muted); font-size: 12px; margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
-
-  /* ---------- phones ---------- */
-  @media (max-width: 900px) and (orientation: portrait) {      /* same test as upright() */
-    .frame { inset: 6px; }
-    header { top: 18px; left: 20px; gap: 12px; }
-    header .logo { width: 22px; height: 35px; } header .sep { height: 32px; }
-    header h1 { font-size: 18px; } header p { font-size: 10px; letter-spacing: 0; }
-    #info, #coSvg, #coLabels, #scrim, #scaleBar, #controls .hint, #nav .row { display: none; }
-    #controls { left: 16px; right: 16px; bottom: 30px; width: auto; padding: 12px; gap: 10px; }
-    #controls .r { flex-wrap: nowrap; gap: 6px; } #controls label { min-width: 50px; font-size: 11px; letter-spacing: .04em; }
-    #controls button { padding: 8px 0; flex: 1 1 auto; white-space: nowrap; letter-spacing: 0; font-size: 13px; }
-    #nav { left: 16px; right: 16px; bottom: 222px; width: auto; }
-    #nav .btns { padding: 6px 10px; }
-    #fpanel { left: 20px; right: 20px; top: 54vh; width: auto; max-height: calc(46vh - 34px); }
-    #tourCap, body.focus #tourCap { left: 24px; right: 24px; width: auto; bottom: 8vh; }
-    #tourCap b { font-size: 28px; } #tourCap p { font-size: 17px; }
-    #boardView.open { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-    #bvLeft { padding: 60px 16px 16px; } #bvSvg { max-height: 44vh; }
-    #bvRight { border-left: none; border-top: 1px solid var(--line); padding: 18px; min-height: 0; }
-  }
-  @media (max-height: 560px) and (orientation: landscape) {
-    #info, #controls .hint, #nav .row { display: none; }
-    header, #nav, #controls, #fpanel, #tourCap { zoom: .62; }
-    header { top: 26px; }
-    #fpanel { top: 120px; max-height: calc(100vh / .62 - 160px); }
-    .co { font-size: 13px; }
-  }
   #fan { position: fixed; left: 0; right: 0; bottom: 5px; margin: 0; text-align: center; font-size: 11px; color: var(--muted); opacity: .75; pointer-events: none; z-index: 3; }
   body.tour #fan { display: none; }
 </style>
@@ -330,7 +306,7 @@
   <div class="r"><label>Color</label>
     <button data-color="white" class="on">White</button>
     <button data-color="black">Black</button>
-    <span class="hint" style="color:var(--muted);font-size:12px;margin-left:auto">drag to rotate · scroll to explode · Ctrl+scroll to zoom</span>
+    <span style="color:var(--muted);font-size:12px;margin-left:auto">drag to rotate · scroll to explode · Ctrl+scroll to zoom</span>
   </div>
 </div>
 
@@ -1134,17 +1110,14 @@ function aim(p) {
   const back = c.side === 'back' && twoSided(p);
   return { x: (back ? 1 - c.x : c.x) * W, y: c.y * H + (separated && c.dy || 0), z: (back ? -1 : 1) * ((c.z || 0) + (separated ? c.lift || 0 : 0)), k: Math.max(fk * 1.25, Math.min(fk * 3, k)) };
 }
-const upright = () => matchMedia('(max-width: 900px) and (orientation: portrait)').matches;   // a phone held upright
 function layout() {
-  const up = upright();
-  const fit = (up ? Math.min(innerWidth / 900, innerHeight / 1900) * (focus < 0 ? 1.4 - .4 * view.t : 1) : Math.min(innerWidth / 1750, innerHeight / 980)) * view.zoom;
+  const fit = Math.min(innerWidth / 1750, innerHeight / 980) * view.zoom;
   const scene = document.getElementById('scene');
   const a = focus >= 0 ? aim(PARTS[focus]) : null, kf = a ? a.k : 1;
   document.body.classList.toggle('closed', focus < 0 && view.t < .15);
   document.body.classList.toggle('comp', focus >= 0 && coSel >= 0);
   scene.style.transform = `scale(${fit * kf})`;
-  scene.style.top = up ? focus >= 0 ? '32%' : document.body.classList.contains('tour') ? '42%' : '36%' : '50%';
-  scene.style.left = up ? '50%' : focus >= 0 ? '61%' : document.body.classList.contains('tour') ? '50%' : '47%';
+  scene.style.left = focus >= 0 ? '61%' : document.body.classList.contains('tour') ? '50%' : '47%';
   if (focus >= 0) {
     const p = PARTS[focus];
     const cx = px(p.x - DW / 2) + a.x, cy = px(p.y - DH / 2) + a.y, cz = zOf(p, focus) + a.z;
