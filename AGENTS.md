@@ -46,6 +46,7 @@ ipod_rockbox/            outer git repo (branch main)
 ├── toolchain/           (ignored) cross-compiler, RBDEV_PREFIX for tools/rockboxdev.sh
 ├── build/               (ignored) target build dir for ipodvideo
 ├── build-sim/           (ignored) simulator build dir
+├── README.md            GitHub front page; the video and its preview are in docs/media/
 └── backups/             (ignored) copies of the iPod's .rockbox/
 ```
 
@@ -280,6 +281,10 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
 - 2026-12-21: **24 MHz firmware passes its checks** (`measurements/test_24mhz_2026-12-21/`): test_disk write & verify OK, test_codec 143.5 % / 140.1 % with DSP at a
   real 24.0 MHz (~81 % busy with overhead), normal use fine. Still to see: "CPU boosted" during playback (Power stats), expected a few %. **Next: battery run** from a
   full wall charge with Battery Bench started first; compare with the 51.2 h run of `custom` (2026-12-11) over equal voltages.
+
+- 2026-12-21: README.md added, with a video of the iPod's exploded view (`docs/media/`). It's made by a separate local project,
+  `~/Documents/ipod_exploded` (see its AGENT.md): `node tools/video/record.mjs` there, then compress to < 10 MB. The video still says
+  51.2 h and build `1deff32ec1`: make it again when the build is final.
 
 ## Backlog
 
