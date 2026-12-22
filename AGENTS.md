@@ -297,6 +297,12 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   comparisons after averaging, absolute value needs one multimeter calibration. The screen is on while reading it, so playback current needs logging.
   **Not yet checked on this iPod.** Plan after the run: log the averaged current in Battery Bench (screen off), then short A/B tests; then try a lower core
   voltage at 24 MHz (PCF50605 DCDC1, 1.2 V now; back to 1.2 V before every boost). Owner has a multimeter and is willing to open the iPod.
+- 2026-12-22: **battery current logging written** (patch `0009`, on `custom` and cherry-picked to `exp/24mhz`; **not on the iPod yet, untested on the device**).
+  `powerstats_sample_current()` reads ISTAT twice a second from the power thread (awake then anyway), only without charger; two new counters ("Current samples",
+  "Current ADC sum") go into the Battery Bench log, and Debug -> Power stats shows "Average current". Plugin API 274 -> 275: install the whole zip, not single plugins.
+  `tools/battery_log.py` prints average mA/mW, mAh, and mA with the backlight off (`--window` works too). Zips ready in `backups/builds/`:
+  `rockbox-24mhz-bdf2afd71e-261222.zip`, `rockbox-custom-*-261222.zip`. Possible bias: readings are taken just after the CPU woke up, so check the method first by
+  comparing 24 MHz vs `custom` with it and with the long runs.
 
 ## Backlog
 

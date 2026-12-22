@@ -9,12 +9,12 @@ and may end with "--Battery bench ended, reason: ...--".
 
 Custom build (powerstats): each line has extra columns, cumulative since the run started:
 elapsed ms, ms spent in each state (CPU boosted, CPU asleep, storage powered, ...) and event
-counters. Their names come from the "# Power stats columns ...: a, b, c" header line.
+counters, among them the battery current readings (count and raw ADC sum). Their names come from the "# Power stats columns ...: a, b, c" header line.
 
 Usage:
     tools/battery_log.py LOG [LOG ...]                 summary of every run
     tools/battery_log.py LOG --plot out.png            also draw voltage + level vs. time
-    tools/battery_log.py LOG --window 2 14             voltage slope only between hour 2 and 14
+    tools/battery_log.py LOG --window 2 14             voltage slope and current only between hour 2 and 14
     tools/battery_log.py LOG --runs 2,3                only these runs (numbered as listed)
 """
 import argparse
@@ -85,6 +85,47 @@ def ps_columns(run):
     return names
 
 
+MA_PER_RAW = 2400 / (1024 * 2)  # LTC4066 ISTAT on a 64 MB iPod Video, as in Rockbox's debug screen
+
+
+def current_stats(run, window=None):
+    """Average battery current from the "Current ..." columns, or None. Rows with a charger don't add readings.
+
+    Returns mA over everything, mA over the minutes with the backlight off, their number, average mW, mAh and hours."""
+    names = ps_columns(run)
+    if not names or "Current samples" not in names:
+        return None
+    n, q, bl = (names.index(c) for c in ("Current samples", "Current ADC sum", "Backlight ms"))
+    rows = [x for x in run["samples"] if len(x["ps"]) == len(names)
+            and (not window or window[0] <= x["secs"] / 3600 <= window[1])]
+    tot_n = tot_q = dark_n = dark_q = dark_min = 0
+    mwh = mah = hours = 0.0
+    for a, b in zip(rows, rows[1:]):
+        dn, dq = b["ps"][n] - a["ps"][n], b["ps"][q] - a["ps"][q]
+        if dn <= 0 or dq < 0 or a["power"] or b["power"]:  # charger attached, or the stats were reset
+            continue
+        h = (b["secs"] - a["secs"]) / 3600
+        ma = dq / dn * MA_PER_RAW
+        tot_n, tot_q = tot_n + dn, tot_q + dq
+        hours, mah, mwh = hours + h, mah + ma * h, mwh + ma * (a["mv"] + b["mv"]) / 2000 * h
+        if b["ps"][bl] == a["ps"][bl]:
+            dark_n, dark_q, dark_min = dark_n + dn, dark_q + dq, dark_min + 1
+    if not tot_n or not hours:
+        return None
+    return {"ma": tot_q / tot_n * MA_PER_RAW, "dark_ma": dark_q / dark_n * MA_PER_RAW if dark_n else None,
+            "dark_min": dark_min, "mw": mwh / hours, "mah": mah, "hours": hours, "samples": tot_n}
+
+
+def current_summary(run, window=None):
+    c = current_stats(run, window)
+    if not c:
+        return
+    print(f"  current      {c['ma']:6.2f} mA, {c['mw']:.1f} mW on average; {c['mah']:.0f} mAh in {c['hours']:.2f} h "
+          f"({c['samples']} readings, not calibrated: +-15 %)")
+    if c["dark_ma"] is not None:
+        print(f"               {c['dark_ma']:6.2f} mA with the backlight off ({c['dark_min']} min)")
+
+
 def ps_summary(run):
     names = ps_columns(run)
     if not names:
@@ -94,6 +135,8 @@ def ps_summary(run):
     hours = elapsed / 3_600_000
     print(f"  power stats  (over {hours:.2f} h measured by the firmware)")
     for name, v in zip(names[1:], last[1:]):
+        if name.startswith("Current "):  # see current_summary()
+            continue
         if name.endswith(" ms"):
             print(f"    {name[:-3]:<18} {100 * v / elapsed:6.2f} %   ({v / 3_600_000:7.2f} h)")
         else:
@@ -123,6 +166,7 @@ def summarize(i, run, window):
         print(f"  slope        not enough samples in {where} ({n})")
     else:
         print(f"  slope        {slope:7.2f} mV/h over {where} ({n} samples)")
+    current_summary(run, window)
     ps_summary(run)
     if powered:
         print(f"  WARNING      {powered} samples with charger/USB attached: the run isn't a clean discharge")
@@ -218,7 +262,7 @@ def main():
     ap.add_argument("logs", nargs="+")
     ap.add_argument("--plot", metavar="PNG")
     ap.add_argument("--window", nargs=2, type=float, metavar=("FROM_H", "TO_H"),
-                    help="compute the voltage slope only between these hours")
+                    help="compute the voltage slope and current only between these hours")
     ap.add_argument("--runs", help="comma-separated run numbers to keep (1-based, as listed)")
     a = ap.parse_args()
 

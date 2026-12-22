@@ -6,7 +6,7 @@ tested) between runs.
 ## Tool
 Rockbox plugin **Battery Bench** (`apps/plugins/battery_bench.c`, on the device in Plugins → Applications).
 - Runs in the background ("TSR"). Every 60 s it stores in RAM: seconds since start, level %, Rockbox's time-left
-  estimate, **voltage (mV)**, and charger/USB flags. ipodvideo measures voltage only (`VOLTAGE_MEASURE`), no current.
+  estimate, **voltage (mV)**, and charger/USB flags. Builds from 2026-12-22 on also log the average battery **current** (not calibrated, +-15 %).
 - The RAM buffer holds ~1000 samples (16 KB) and is flushed to `/battery_bench.txt` only when the disk is already
   active (`register_storage_idle_func`), so logging doesn't add disk wake-ups.
 - Logging ends on power-off (low battery), on plugin exit, or **when another plugin is opened** (don't).

@@ -1,0 +1,155 @@
+From 9a728b1e337796c68740d6c5a45903ef378fe8f1 Mon Sep 17 00:00:00 2001
+From: luca <lucapiai98@proton.me>
+Date: Tue, 22 Dec 2026 15:40:01 +0100
+Subject: [PATCH] powerstats: average battery current
+
+The LTC4066 charger chip reports the battery current on an ADC channel.
+Read it twice a second in the power thread, which is awake then anyway,
+and count the readings and their sum, so Battery Bench logs them.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ apps/debug_menu.c                             | 10 ++++++++++
+ apps/plugin.h                                 |  2 +-
+ firmware/export/powerstats.h                  | 13 +++++++++++++
+ firmware/powermgmt.c                          |  5 +++++
+ firmware/powerstats.c                         |  2 ++
+ firmware/target/arm/ipod/powermgmt-ipod-pcf.c | 16 ++++++++++++++++
+ 6 files changed, 47 insertions(+), 1 deletion(-)
+
+diff --git a/apps/debug_menu.c b/apps/debug_menu.c
+index eb446aa22..d308f85b9 100644
+--- a/apps/debug_menu.c
++++ b/apps/debug_menu.c
+@@ -867,6 +867,16 @@ static bool dbg_powerstats(void)
+                   secs / 3600, (secs / 60) % 60, secs % 60);
+         lcd_putsf(0, line++, "Battery: %d mV  CPU: %ld MHz",
+                   battery_voltage(), FREQ / 1000000);
++#ifdef HAVE_CURRENT_STATS
++        if (st.count[PC_CURRENT_SAMPLES])
++        {
++            unsigned long ua = POWERSTATS_CURRENT_UA(st.count[PC_CURRENT_SUM],
++                                                st.count[PC_CURRENT_SAMPLES]);
++            lcd_putsf(0, line, "Average current: %lu.%lu mA", ua / 1000,
++                      ua / 100 % 10);
++        }
++        line++;
++#endif
+         line++;
+         for (int i = 0; i < PS_NUM_STATES; i++)
+         {
+diff --git a/apps/plugin.h b/apps/plugin.h
+index 02f3da263..1bcccc929 100644
+--- a/apps/plugin.h
++++ b/apps/plugin.h
+@@ -177,7 +177,7 @@ int plugin_open(const char *plugin, const char *parameter);
+  * when this happens please take the opportunity to sort in
+  * any new functions "waiting" at the end of the list.
+  */
+-#define PLUGIN_API_VERSION 274
++#define PLUGIN_API_VERSION 275
+ 
+ /* 239 Marks the removal of ARCHOS HWCODEC and CHARCELL */
+ 
+diff --git a/firmware/export/powerstats.h b/firmware/export/powerstats.h
+index 8c789f1cd..b9283f908 100644
+--- a/firmware/export/powerstats.h
++++ b/firmware/export/powerstats.h
+@@ -49,6 +49,8 @@ enum powerstats_counter
+     PC_BUFFER_FILLS,    /* buffer fill episodes started */
+     PC_SECTORS_READ,
+     PC_SECTORS_WRITTEN,
++    PC_CURRENT_SAMPLES, /* battery current readings, only without charger */
++    PC_CURRENT_SUM,     /* sum of these readings, in raw ADC units */
+     PC_NUM_COUNTERS
+ };
+ 
+@@ -60,7 +62,18 @@ struct powerstats
+     uint32_t count[PC_NUM_COUNTERS];
+ };
+ 
++/* Average battery current in uA from the raw readings (LTC4066 ISTAT pin).
++ * The scale is for 64 MB iPod Videos, see view_battery() in debug_menu.c. */
++#if defined(IPOD_VIDEO) && (CONFIG_PLATFORM & PLATFORM_NATIVE) && !defined(BOOTLOADER)
++#define HAVE_CURRENT_STATS
++#define POWERSTATS_CURRENT_UA(sum, samples) \
++    ((unsigned long)((uint64_t)(sum) * (2400000 / 2) / 1024 / (samples)))
++#endif
++
+ #ifdef HAVE_POWERSTATS
++#ifdef HAVE_CURRENT_STATS
++void powerstats_sample_current(void); /* target code, called by power thread */
++#endif
+ void powerstats_init(void);
+ void powerstats_reset(void);
+ void powerstats_set(enum powerstats_state s, bool on);
+diff --git a/firmware/powermgmt.c b/firmware/powermgmt.c
+index 100f4be2e..f33c624da 100644
+--- a/firmware/powermgmt.c
++++ b/firmware/powermgmt.c
+@@ -33,6 +33,7 @@
+ #include "audio.h"
+ #include "usb.h"
+ #include "powermgmt.h"
++#include "powerstats.h"
+ #include "backlight.h"
+ #include "lcd.h"
+ #include "rtc.h"
+@@ -733,6 +734,10 @@ static inline void power_thread_step(void)
+     power_thread_rtc_process();
+ #endif
+ 
++#if defined(HAVE_POWERSTATS) && defined(HAVE_CURRENT_STATS)
++    powerstats_sample_current();
++#endif
++
+     /*
+      * Do a digital exponential filter.  We don't sample the battery if
+      * the disk is spinning unless we are in USB mode (the disk will most
+diff --git a/firmware/powerstats.c b/firmware/powerstats.c
+index 05250b030..fc1265af9 100644
+--- a/firmware/powerstats.c
++++ b/firmware/powerstats.c
+@@ -138,6 +138,8 @@ const char *powerstats_counter_name(enum powerstats_counter c)
+         [PC_BUFFER_FILLS]    = "Buffer fills",
+         [PC_SECTORS_READ]    = "Sectors read",
+         [PC_SECTORS_WRITTEN] = "Sectors written",
++        [PC_CURRENT_SAMPLES] = "Current samples",
++        [PC_CURRENT_SUM]     = "Current ADC sum",
+     };
+     return names[c];
+ }
+diff --git a/firmware/target/arm/ipod/powermgmt-ipod-pcf.c b/firmware/target/arm/ipod/powermgmt-ipod-pcf.c
+index ca0fa1e44..15dd565ac 100644
+--- a/firmware/target/arm/ipod/powermgmt-ipod-pcf.c
++++ b/firmware/target/arm/ipod/powermgmt-ipod-pcf.c
+@@ -26,6 +26,8 @@
+ #include "pcf5060x.h"
+ #include "pcf50605.h"
+ #include "audiohw.h"
++#include "power.h"
++#include "powerstats.h"
+ 
+ unsigned short battery_level_disksafe =
+ #if   defined(IPOD_NANO)
+@@ -136,3 +138,17 @@ void lineout_set(bool enable)
+     audiohw_enable_lineout(enable);
+ }
+ #endif
++
++#if defined(HAVE_POWERSTATS) && defined(HAVE_CURRENT_STATS)
++/* The LTC4066 reports the battery current in both directions, without a sign:
++ * only count it while nothing but the battery can be powering the iPod. */
++void powerstats_sample_current(void)
++{
++    if (power_input_status() != POWER_INPUT_NONE)
++        return;
++
++    unsigned int raw = adc_scan(ADC_4066_ISTAT);
++    POWERSTATS_ADD(PC_CURRENT_SUM, raw);
++    POWERSTATS_ADD(PC_CURRENT_SAMPLES, 1);
++}
++#endif
+-- 
+2.56.1
+
