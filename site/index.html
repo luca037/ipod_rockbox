@@ -260,7 +260,7 @@ if (matchMedia('(hover: none) and (pointer: coarse)').matches) try {
     .frame { inset: 6px; }
     header { top: 18px; left: 20px; gap: 12px; }
     header .logo { width: 22px; height: 35px; } header .sep { height: 32px; }
-    header h1 { font-size: 18px; } header p { font-size: 10px; letter-spacing: 0; }
+    header h1 { font-size: 18px; } header p { font-size: 10px; letter-spacing: 0; } body.focus header p { display: none; }
     #info, #coSvg, #coLabels, #scrim, #scaleBar, #controls .hint, #nav .row { display: none; }
     body.comp #fpanel { left: 0; right: 0; padding: 12px 20px 40px; bottom: 0; max-height: none; background: var(--bg); box-shadow: 0 -14px 22px var(--bg); }
     body.comp #coSvg { display: block; }      /* the brackets around the chosen component */
@@ -1153,7 +1153,7 @@ function aim(p) {
 const upright = () => matchMedia('(max-width: 900px) and (orientation: portrait)').matches;   // a phone held upright
 function layout() {
   const up = upright(), tour = document.body.classList.contains('tour');
-  const fit = (up ? focus < 0 ? Math.min(innerWidth / 820, innerHeight / 1730) * (1.27 - .27 * view.t) : Math.min(innerWidth / 680, innerHeight / 1650) : Math.min(innerWidth / 1750, innerHeight / 980)) * view.zoom;
+  const fit = (up ? focus < 0 ? Math.min(innerWidth / 880, innerHeight / 1940) * (1.27 - .27 * view.t) : Math.min(innerWidth / 680, innerHeight / 1650) : Math.min(innerWidth / 1750, innerHeight / 980)) * view.zoom;
   const left = up ? 50 : focus >= 0 ? 61 : tour ? 50 : 47, top = up ? focus >= 0 ? 32 : tour ? 42 : 36 : 50;      // the scene's centre, in %
   const scene = document.getElementById('scene');
   const a = focus >= 0 ? aim(PARTS[focus]) : null, kf = a ? a.k : 1;
