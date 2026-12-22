@@ -305,6 +305,11 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   comparing 24 MHz vs `custom` with it and with the long runs.
 - 2026-12-22: owner read **Ibat = 120 mA** in Debug -> View battery during the 24 MHz run (one reading, screen on, brightness setting 32 = max). So the
   sensor gives a non-zero, plausible value on this iPod; accuracy and the screen-off current are still unknown.
+- 2026-12-22: **white theme `themes/PodOneWhite/`** (owner's PodOne in black on white, same layout; checked in the simulator, **not on the iPod yet**), so the
+  backlight can be set lower (owner has 32 = max). To do after the battery run: install it, measure the current at several brightness levels, and suggest a shorter
+  backlight timeout (default 15 s in use). Note: config.cfg of 2026-12-20 has `volume: -9` (earlier runs: -11 dB); ask which volume/headphones this run used.
+  Headless simulator screenshots: SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy `rockboxui --root DIR --nobackground`, with an LD_PRELOAD shim that pushes key
+  events with SDL_PushEvent (F5 = screenshot into DIR).
 
 ## Backlog
 
