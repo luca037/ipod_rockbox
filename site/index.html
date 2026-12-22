@@ -59,7 +59,8 @@
 
   /* ---------- 3D stage ---------- */
   #stage { position: fixed; inset: 0; perspective: 2600px; perspective-origin: 50% 45%; cursor: grab; }
-  #stage.dragging { cursor: grabbing; }
+  #stage.dragging { cursor: grabbing !important; }
+  #gl { position: absolute; inset: 0; width: 100%; height: 100%; }   /* gl.js draws the iPod here */
   #scene { position: absolute; left: 47%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; }
   #device { position: absolute; width: 0; height: 0; transform-style: preserve-3d; }
   #scene { transition: transform .9s cubic-bezier(.2,.7,.2,1), left .9s cubic-bezier(.2,.7,.2,1); }
@@ -330,6 +331,7 @@
   </div>
 </div>
 
+<script>var GLR = null;</script>   <!-- set by gl.js -->
 <script src="vec/board.js"></script>
 <script src="vec/iflash.js"></script>
 <script src="ipod.js"></script>
@@ -1022,6 +1024,7 @@ function boxHTML(c, u, v, co) {
 /* ---------- build DOM ---------- */
 // Firefox draws 3D layers at their layout size, so the faces' resolution is set by making them hr× larger.
 function setRes(p, hr) {
+  if (p.el.parentNode && GLR) return;    // gl.js sharpens by itself
   if (p.hr === hr) return;
   p.hr = hr;
   // the top edge is nearly always seen at a shallow angle: few pixels in depth, or it shows speckles
@@ -1116,6 +1119,9 @@ function layout() {
   const a = focus >= 0 ? aim(PARTS[focus]) : null, kf = a ? a.k : 1;
   document.body.classList.toggle('closed', focus < 0 && view.t < .15);
   document.body.classList.toggle('comp', focus >= 0 && coSel >= 0);
+  const bar = document.getElementById('scaleBar');      // for the close-up
+  bar.firstElementChild.style.width = 5 * S * fit * kf + 'px';
+  if (GLR) { GLR.layout(fit, kf, a); if (focus < 0) drawCallouts(); return; }
   scene.style.transform = `scale(${fit * kf})`;
   scene.style.left = focus >= 0 ? '61%' : document.body.classList.contains('tour') ? '50%' : '47%';
   if (focus >= 0) {
@@ -1163,21 +1169,18 @@ function layout() {
     Object.assign(r.el.style, { left: px(r.x - DW / 2) + 'px', top: px(r.y - DH / 2) + 'px', width: Math.max(0, z1 - z0) + 'px',
       transform: `translateZ(${z0}px) rotateY(-90deg)`, opacity: view.t > .05 && focus < 0 ? 1 : 0 });
   });
-  // scale bar for the close-up
-  const bar = document.getElementById('scaleBar');
-  bar.firstElementChild.style.width = 5 * S * fit * kf + 'px';
   drawCallouts();
 }
 
 /* ---------- callouts: leader lines from anchors on the part to labels beside it ---------- */
 const coSvg = document.getElementById('coSvg'), coLabels = document.getElementById('coLabels');
 function drawCallouts() {
-  if (focus < 0) { coSvg.innerHTML = ''; coLabels.innerHTML = ''; return; }
+  if (focus < 0) { if (coSvg.firstChild) coSvg.innerHTML = coLabels.innerHTML = ''; return; }
   const p = PARTS[focus], list = CO[p.id] || [];
   const two = twoSided(p), comp = coSel >= 0;
   const ry = (view.ry + (flipped ? 180 : 0)) * Math.PI / 180, rx = view.rx * Math.PI / 180;
   const facing = Math.cos(ry) * Math.cos(rx) >= 0 ? 'front' : 'back';
-  const box = p.el.getBoundingClientRect();
+  const box = GLR ? GLR.rect(focus) : p.el.getBoundingClientRect();
   const midX = box.left + box.width / 2;
   const items = [];
   list.forEach((c, k) => {
@@ -1185,7 +1188,7 @@ function drawCallouts() {
     if (c.minor && !comp) return;
     const a = p.el.querySelector(`.anc[data-c="${k}"]`);
     if (!a) return;
-    const r = a.getBoundingClientRect();
+    const r = GLR ? GLR.anchor(focus, c) : a.getBoundingClientRect();
     items.push({ c, k, ax: r.left, ay: r.top, col: r.left < midX ? 'L' : 'R' });
   });
   if (comp) return drawNear(items);
@@ -1197,6 +1200,7 @@ function drawCallouts() {
     const over = y - 58 - (innerHeight - 70);
     if (over > 0) its.forEach(o => o.ly -= over);
   }
+  const panelR = document.getElementById('fpanel').getBoundingClientRect().right + 24;
   // reuse label elements
   const want = new Set(items.map(o => String(o.k)));
   [...coLabels.children].forEach(el => { if (!want.has(el.dataset.c)) el.remove(); });
@@ -1209,12 +1213,14 @@ function drawCallouts() {
       el.onclick = () => selectComp(o.k);
       coLabels.appendChild(el);
     }
-    el.classList.remove('near');
-    el.innerHTML = o.col === 'L' ? `${o.c.label}<i>+</i>` : `<i>+</i>${o.c.label}`;
+    if (el.dataset.col !== o.col) {          // measured once: measuring every frame is slow
+      el.className = 'co'; el.dataset.col = o.col;
+      el.innerHTML = o.col === 'L' ? `${o.c.label}<i>+</i>` : `<i>+</i>${o.c.label}`;
+      el._w = el.offsetWidth;
+    }
     el.classList.toggle('on', coSel === o.k);
-    const w = el.offsetWidth, gap = 70;
+    const w = el._w, gap = 70;
     const x0 = o.col === 'L' ? Math.min(box.left - gap, o.ax - 40) : Math.max(box.right + gap, o.ax + 40);
-    const panelR = document.getElementById('fpanel').getBoundingClientRect().right + 24;
     const lx = o.col === 'L' ? Math.max(panelR, x0 - w) : x0;
     el.style.left = lx + 'px'; el.style.top = (o.ly - 30) + 'px';
     const hl = coSel === o.k;
@@ -1234,7 +1240,7 @@ function drawNear(items) {
   let s = '';
   vis.forEach(o => {
     if (o.k === coSel) {
-      const bx = [...PARTS[focus].el.querySelectorAll(`.box[data-c="${o.k}"] .bx`)].map(e => e.getBoundingClientRect());
+      const bx = GLR ? GLR.boxRects(focus, o.k) : [...PARTS[focus].el.querySelectorAll(`.box[data-c="${o.k}"] .bx`)].map(e => e.getBoundingClientRect());
       if (!bx.length) { s += `<circle cx="${o.ax}" cy="${o.ay}" r="9" fill="none" stroke="var(--accent)" stroke-width="1.4"/><circle cx="${o.ax}" cy="${o.ay}" r="3" fill="var(--accent)"/>`; return; }
       // corner brackets around the component
       const m = 12, l = 20, x0 = Math.min(...bx.map(r => r.left)) - m, y0 = Math.min(...bx.map(r => r.top)) - m, x1 = Math.max(...bx.map(r => r.right)) + m, y1 = Math.max(...bx.map(r => r.bottom)) + m;
@@ -1243,13 +1249,14 @@ function drawNear(items) {
     }
     let el = coLabels.querySelector(`.co[data-c="${o.k}"]`);
     if (!el) { el = document.createElement('div'); el.dataset.c = o.k; el.onclick = () => selectComp(o.k); coLabels.appendChild(el); }
-    el.className = 'co near'; el.innerHTML = `<i>+</i>${o.c.near || o.c.label}`;
+    if (el.dataset.col !== 'near') { el.className = 'co near'; el.dataset.col = 'near'; el.innerHTML = `<i>+</i>${o.c.near || o.c.label}`; }
     el.style.left = o.ax + 8 + 'px'; el.style.top = o.ay - 13 + 'px';
     s += `<circle cx="${o.ax}" cy="${o.ay}" r="3" fill="#fff"/>`;
   });
   coSvg.innerHTML = s;
 }
 function settle(ms = 1000) {
+  if (GLR) return;                       // gl.js moves the callouts along
   const t0 = performance.now();
   const f = () => { drawCallouts(); if (performance.now() - t0 < ms) requestAnimationFrame(f); };
   requestAnimationFrame(f);
@@ -1389,6 +1396,7 @@ document.getElementById('explode').oninput = e => { stopGlide(); setExplode(+e.t
 document.querySelectorAll('[data-color]').forEach(b => b.onclick = () => {
   document.body.classList.toggle('black', b.dataset.color === 'black');
   document.querySelectorAll('[data-color]').forEach(x => x.classList.toggle('on', x === b));
+  if (GLR) GLR.recolor();
 });
 
 /* ---------- drag rotate, wheel zoom, click select ---------- */
@@ -1402,8 +1410,9 @@ function onWheel(e) {
   if (r > .5 || Math.cos(view.ry * Math.PI / 180) < .1) return null;
   return r < .17 ? 'select' : ['next', 'play', 'prev', 'menu'][(Math.round(a / 90) + 4) % 4];
 }
+const partRect = i => GLR ? GLR.rect(i) : (i === 1 ? PARTS[1].el.querySelector('.face') : PARTS[i].el).getBoundingClientRect();
 function wheelAngle(e) {
-  const r = PARTS[1].el.querySelector('.face').getBoundingClientRect();
+  const r = partRect(1);
   const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
   return { a: Math.atan2(y, x) * 180 / Math.PI, r: Math.hypot(x, y) };
 }
@@ -1436,7 +1445,7 @@ function endWheel(press) {
   if (d.b) flash(d.b, false);
   if (press && d.b && !d.turned && !d.held) ipodPress(d.b);
 }
-function flash(b, on) { const g = document.querySelector(`.wb[data-b="${b}"]`); if (g) g.style.opacity = on ? .55 : 1; }
+function flash(b, on) { const g = document.querySelector(`.wb[data-b="${b}"]`); if (g) g.style.opacity = on ? .55 : 1; if (GLR) GLR.button(); }
 stage.addEventListener('pointercancel', () => { if (drag && drag.wheel) endWheel(false); drag = null; stage.classList.remove('dragging'); });
 stage.addEventListener('pointerdown', e => {
   if (drag || e.button) return;
@@ -1462,6 +1471,11 @@ stage.addEventListener('pointerup', e => {
   if (!d || d.moved) return;
   // a click: find what is under the pointer (pointer capture retargets the event)
   stage.releasePointerCapture(e.pointerId);
+  if (GLR) {
+    const h = GLR.pick(e.clientX, e.clientY);
+    if (focus < 0) { if (h.part >= 0) enterFocus(h.part); } else if (h.co >= 0) selectComp(h.co);
+    return;
+  }
   const hit = document.elementFromPoint(e.clientX, e.clientY);
   const part = hit && hit.closest('.part');
   if (focus < 0) { if (part) enterFocus(+part.dataset.i); return; }
@@ -1570,7 +1584,7 @@ function playIntro() {
   if (introOff) introOff();
   document.body.classList.add('still');
   setView('front');
-  const box = i => PARTS[i].el.getBoundingClientRect(), f = box(0), w = box(1), l = box(2), k = f.width / DW;   // k = px per mm
+  const box = partRect, f = box(0), w = box(1), l = box(2), k = f.width / DW;   // k = px per mm
   const L = f.left, R_ = f.right, Tp = f.top, B = f.bottom, cx = w.left + w.width / 2, cy = w.top + w.height / 2, r = w.width / 2;
   let g = '';
   // pathLength=1: every line draws itself with the same animation, whatever its length
@@ -1621,6 +1635,7 @@ function playIntro() {
 document.getElementById('replay').onclick = e => { e.currentTarget.blur(); playIntro(); };
 
 </script>
+<script src="gl.js"></script>
 <script src="tour.js"></script>
 <script>
 /* ---------- go ---------- */

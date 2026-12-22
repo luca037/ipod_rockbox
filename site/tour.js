@@ -85,7 +85,7 @@ function playTour(from = 0) {
   // the finger on the wheel: angle in degrees (0 = right), or the centre button
   let at = 45;
   const touch = centre => {
-    const r = PARTS[1].el.querySelector('.face').getBoundingClientRect(), R = centre ? 0 : r.width * .36;
+    const r = partRect(1), R = centre ? 0 : r.width * .36;
     finger.style.left = r.left + r.width / 2 + R * Math.cos(at * Math.PI / 180) + 'px';
     finger.style.top = r.top + r.height / 2 + R * Math.sin(at * Math.PI / 180) + 'px';
   };

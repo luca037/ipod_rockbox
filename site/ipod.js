@@ -232,6 +232,7 @@ function drawWatch(c) {
 function drawScreen() {
   const el = document.querySelector('.lcdScreen');
   if (el) el.innerHTML = screenBody().replace(/(id="|url\(#)/g, `$1${el.dataset.p}`);
+  if (GLR) GLR.screen();
 }
 setInterval(() => {
   if (st.playing && ++st.pos >= TRACKS[st.track].len) { if (set.Repeat === 'One') st.pos = 0; else skip(1); }
