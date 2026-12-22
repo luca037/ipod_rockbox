@@ -303,6 +303,8 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   `tools/battery_log.py` prints average mA/mW, mAh, and mA with the backlight off (`--window` works too). Zips ready in `backups/builds/`:
   `rockbox-24mhz-bdf2afd71e-261222.zip`, `rockbox-custom-*-261222.zip`. Possible bias: readings are taken just after the CPU woke up, so check the method first by
   comparing 24 MHz vs `custom` with it and with the long runs.
+- 2026-12-22: owner read **Ibat = 120 mA** in Debug -> View battery during the 24 MHz run (one reading, screen on, brightness setting 32 = max). So the
+  sensor gives a non-zero, plausible value on this iPod; accuracy and the screen-off current are still unknown.
 
 ## Backlog
 
