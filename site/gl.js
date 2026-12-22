@@ -5,13 +5,16 @@
    Without WebGL 2, or with ?dom=1, GLR stays null and the browser draws the HTML layers as before. */
 /* global GLR (declared in index.html) */
 (() => {
-  if (/[?&]dom=1/.test(location.search)) return;
+  // the HTML layers stay hidden (see #scene) until it's certain that they are needed: painting them can crash a phone
+  const sceneEl = document.getElementById('scene'), useHTML = () => { if (window.PHONE) location.replace('phone.html'); else sceneEl.style.display = 'block'; };
+  if (/[?&]dom=1/.test(location.search)) return useHTML();
   const cv = document.createElement('canvas'), stageEl = document.getElementById('stage');
   const KEEP = !!navigator.webdriver || /[?&]keep=1/.test(location.search), copy = KEEP && document.createElement('canvas');   // Firefox's screenshots (video recorder) skip WebGL: show a plain copy
   const gl = cv.getContext('webgl2', { alpha: true, antialias: true, depth: true, premultipliedAlpha: true, powerPreference: 'low-power',
     preserveDrawingBuffer: KEEP });
-  if (!gl) return;
-  const D = 2600, OY = .45, ZN = 1300, ZF = -1500, MAXPX = 5e6, MAXTEX = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE)), GUT = 8;
+  if (!gl) return useHTML();
+  const D = 2600, OY = .45, ZN = 1300, ZF = -1500, LITE = matchMedia('(hover: none) and (pointer: coarse)').matches || /[?&]lite=1/.test(location.search),      // phones: little memory
+    MAXPX = LITE ? 2.5e6 : 5e6, MAXTEX = Math.min(LITE ? 2048 : 4096, gl.getParameter(gl.MAX_TEXTURE_SIZE)), GUT = 8;
   const still = () => document.body.classList.contains('still') || /noanim=1/.test(location.search);
 
   /* ---------- reading the HTML ---------- */
@@ -124,7 +127,11 @@
     return y + row > MAXTEX ? null : { at, w: right, h: y + row };
   }
   function packAt(items, want, low) {       // `low`: items that may stay at a lower scale
-    for (let s = want; ; s *= .92) for (const side of [1024, 2048, MAXTEX]) { const r = pack(items, it => low && low(it) ? Math.min(3, s) : s, side); if (r && (side === MAXTEX || r.h <= side * 1.5)) return { ...r, scale: s }; }
+    for (let s = want; ; s *= .92) {        // the width that wastes least
+      let best = null;
+      for (let side = 256; side <= MAXTEX; side += 128) { const r = pack(items, it => low && low(it) ? Math.min(LITE ? 1.5 : 3, s) : s, side); if (r && (!best || r.w * r.h < best.w * best.h)) best = r; }
+      if (best) return { ...best, scale: s };
+    }
   }
   function paintItem(c, im, [x, y, w, h]) {
     c.clearRect(x - GUT, y - GUT, w + 2 * GUT, h + 2 * GUT);
@@ -139,10 +146,10 @@
     const c = k.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, 32, 32);
     let t = performance.now();
     for (const it of R.items) {
-      it.im ??= await load(it.src);
+      const im = it.im || await load(it.src); if (!LITE) it.im = im;
       if (performance.now() - t > 7) { await frameGap(); t = performance.now(); }      // in small steps, so nothing freezes
       if (stop()) return null;
-      paintItem(c, it.im, A.at.get(it));
+      paintItem(c, im, A.at.get(it));
     }
     await frameGap(); if (stop()) return null;
     A.t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, A.t);
@@ -150,7 +157,7 @@
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, k); gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, w, gl.CLAMP_TO_EDGE);
-    if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+    if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, LITE ? 4 : 8);
     k.width = k.height = 0;
     A.vb = gl.createBuffer(); fill(R, A);
     A.vao = gl.createVertexArray(); gl.bindVertexArray(A.vao); gl.bindBuffer(gl.ARRAY_BUFFER, A.vb);
@@ -202,7 +209,7 @@
     }
   }
   async function textures() {
-    base = devicePixelRatio > 1.3 ? 4 : 3;
+    base = LITE ? 2.2 : devicePixelRatio > 1.3 ? 4 : 3;
     for (const R of [...RS].sort((a, b) => 'shell,wheel,lcd,back'.includes(b.p.id) - 'shell,wheel,lcd,back'.includes(a.p.id))) { const old = R.tex; R.tex = await makeTex(R, base); drop(old); redraw(); }
     GLR.ready = true;
   }
@@ -244,7 +251,7 @@
     RS.forEach((R, i) => { if (R.hi && i !== focus) { drop(R.hi); R.hi = null; } });
     if (focus < 0 || !GLR.ready) return;
     const R = RS[focus], want = Math.min(20, val('s') * cv.width / innerWidth), side = coSel >= 0 ? CO[R.p.id][coSel].side.replace('top', 'front') : '';
-    if (want < base * 1.1 || (R.want === want && R.side === side && (R.hi || R.making))) return;
+    if (want < base * 1.1 || (Math.abs(R.want / want - 1) < .05 && R.side === side && (R.hi || R.making))) return;
     const id = ++job; Object.assign(R, { want, side, making: true });
     makeTex(R, want, side && (it => it.side && it.side !== side), () => id !== job || RS[focus] !== R).then(A => {
       if (id === job) R.making = false;
@@ -270,8 +277,8 @@
     if (!pick) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height); }
     gl.depthMask(true); gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const r = camera();
-    // the scene sits at (left, 50%) while the eye is at (50%, 45%): the second part doesn't shrink with distance
-    const ox = 0, oy = 1 - 2 * OY, sx = val('l') / 50 - 1, sy = 0;
+    // the scene sits at (left, top) while the eye is at (50%, 45%): the second part doesn't shrink with distance
+    const ox = 0, oy = 1 - 2 * OY, sx = val('l') / 50 - 1, sy = 1 - val('top') / 50;
     const mode = m => gl.uniform1i(U.mode, m), shift = (x, y, z) => gl.uniform3f(U.shift, x, y, z), run = (R, g) => { const [n, o] = R.range[g]; if (n) { gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_SHORT, o); GLR.draws++; } };
     gl.uniform2f(U.O, ox, oy); GLR.draws = 0;
     gl.uniform2f(U.S, sx - ox, sy - oy);
@@ -312,7 +319,7 @@
   function project(i, x, y, z) {
     const r = rot(), a = x - val('cx'), b = y - val('cy'), c = z + val('z' + i) - val('cz'), s = val('s'), W = innerWidth, H = innerHeight;
     const X = (r[0] * a + r[1] * b + r[2] * c) * s, Y = (r[3] * a + r[4] * b + r[5] * c) * s, w = 1 - (r[6] * a + r[7] * b + r[8] * c) / D;
-    return [W / 2 + (val('l') / 100 * W - W / 2 + X) / w, H * OY + (H * (.5 - OY) + Y) / w];
+    return [W / 2 + (val('l') / 100 * W - W / 2 + X) / w, H * OY + (H * (val('top') / 100 - OY) + Y) / w];
   }
   const around = pts => { const x = pts.map(p => p[0]), y = pts.map(p => p[1]), left = Math.min(...x), top = Math.min(...y), right = Math.max(...x), bottom = Math.max(...y); return { left, top, right, bottom, width: right - left, height: bottom - top }; };
 
@@ -336,7 +343,7 @@
     if (busyItem.has(it)) { busyItem.set(it, true); return; }
     busyItem.set(it, false);
     const src = markup(it.a), im = await load(src);
-    it.src = src; it.im = im;
+    it.src = src; if (!LITE) it.im = im;
     for (const A of [R.tex, R.hi]) if (A && !dead) {
       const [x, y, w, h] = A.at.get(it), k = document.createElement('canvas'); k.width = w + 2 * GUT; k.height = h + 2 * GUT;
       paintItem(k.getContext('2d'), im, [GUT, GUT, w, h]);
@@ -348,10 +355,11 @@
 
   GLR = {
     ready: false, draws: 0, pick, redraw,
+    get memory() { let m = 0; for (const R of RS) for (const A of [R.tex, R.hi]) if (A) m += A.w * A.h * 4 * 4 / 3; return (m / 1e6).toFixed(0) + ' MB textures, canvas ' + cv.width + 'x' + cv.height; },
     get moving() { return Object.values(ch).some(c => c.ms); },
-    layout(fit, kf, aimed) {                // called by layout() with the wanted camera
+    layout(fit, kf, aimed, left, top) {                // called by layout() with the wanted camera
       const anim = device.classList.contains('anim') ? 900 : 0, f = focus >= 0 ? PARTS[focus] : null;
-      go('s', fit * kf, 900); go('l', f ? 61 : document.body.classList.contains('tour') ? 50 : 47, 900);
+      go('s', fit * kf, 900); go('l', left, 900); go('top', top, 900);
       go('rx', view.rx, anim); go('ry', view.ry + (f && flipped ? 180 : 0), anim);
       go('cx', f ? px(f.x - DW / 2) + aimed.x : 0, anim); go('cy', f ? px(f.y - DH / 2) + aimed.y : 0, anim); go('cz', f ? zOf(f, focus) + aimed.z : 0, anim);
       PARTS.forEach((p, i) => {
@@ -374,10 +382,12 @@
     recolor() { for (const R of RS.slice(0, 2)) { for (const q of R.quads) if (q.repaint) R.paint(q); for (const A of [R.tex, R.hi]) if (A) fill(R, A); for (const it of R.items) if (it.a) refresh(R, it); } },
   };
   try {
-    RS = PARTS.map(readPart); setup(); makeRails();
-  } catch (e) { console.error(e); GLR = null; return; }
+    sceneEl.style.display = 'block';        // only while reading (sizes need it); the browser doesn't paint in between
+    RS = PARTS.map(readPart); sceneEl.style.display = 'none'; setup(); makeRails();
+  } catch (e) { console.error(e); GLR = null; useHTML(); return; }
+  // the HTML isn't needed any more, except where drawings change: shell and wheel (colour, buttons) and screen
+  RS.slice(3).forEach(R => { R.p.el.innerHTML = ''; for (const it of R.items) it.a = it.el = null; for (const q of R.quads) if (!q.repaint) q.el = null; });
   (copy || cv).id = 'gl'; stageEl.prepend(copy || cv);
-  document.getElementById('scene').style.display = 'none';      // the HTML layers stay as the source, but are never drawn
   cv.addEventListener('webglcontextlost', e => { e.preventDefault(); dead = true; GLR.ready = false; });
   cv.addEventListener('webglcontextrestored', () => { dead = false; pf = null; job++; setup(); makeRails(); textures(); });
   textures();

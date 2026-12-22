@@ -4,7 +4,15 @@
 <meta charset="utf-8">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="alternate icon" href="favicon.png" type="image/png">
-<script>if (matchMedia('(hover: none) and (pointer: coarse)').matches) { location.replace('phone.html'); document.write('<plaintext hidden>'); }</script>   <!-- the page crashes Safari on an iPhone; plaintext: nothing after it runs (window.stop() would cancel the redirect) -->
+<script>
+// Phones: if the last visit in this tab ended without a goodbye, the browser ran out of memory: show the light page instead.
+if (matchMedia('(hover: none) and (pointer: coarse)').matches) try {
+  const s = sessionStorage, on = () => s.setItem('ipodRunning', 1), off = () => s.removeItem('ipodRunning');
+  window.PHONE = true;
+  if (s.getItem('ipodRunning')) { off(); location.replace('phone.html'); document.write('<plaintext hidden>'); }   // plaintext: nothing after it runs
+  else { on(); addEventListener('pagehide', off); addEventListener('pageshow', on); document.addEventListener('visibilitychange', () => document.hidden ? off() : on()); }
+} catch {}
+</script>
 <meta name="description" content="An interactive exploded view of an iPod Video 5.5G running a custom Rockbox build.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>iPod Video 5.5G · exploded</title>
@@ -58,10 +66,10 @@
   header p { margin: 2px 0 0; color: var(--muted); font-size: 12px; letter-spacing: .08em; }
 
   /* ---------- 3D stage ---------- */
-  #stage { position: fixed; inset: 0; perspective: 2600px; perspective-origin: 50% 45%; cursor: grab; }
+  #stage { position: fixed; inset: 0; perspective: 2600px; perspective-origin: 50% 45%; cursor: grab; touch-action: none; }
   #stage.dragging { cursor: grabbing !important; }
   #gl { position: absolute; inset: 0; width: 100%; height: 100%; }   /* gl.js draws the iPod here */
-  #scene { position: absolute; left: 47%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; }
+  #scene { display: none; position: absolute; left: 47%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; }
   #device { position: absolute; width: 0; height: 0; transform-style: preserve-3d; }
   #scene { transition: transform .9s cubic-bezier(.2,.7,.2,1), left .9s cubic-bezier(.2,.7,.2,1); }
   #device.anim, #device.anim .part, #device.anim .rail, #device.anim .sub, #device.anim .box, #device.anim .anc { transition: transform .9s cubic-bezier(.2,.7,.2,1), width .9s cubic-bezier(.2,.7,.2,1); }
@@ -246,6 +254,35 @@
   #bvClose { position: absolute; top: 24px; left: 28px; }
   #bvRight .lbl { color: var(--muted); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; margin: -6px 0 6px; }
   .note { color: var(--muted); font-size: 12px; margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
+
+  /* ---------- phones ---------- */
+  @media (max-width: 900px) and (orientation: portrait) {      /* same test as upright() */
+    .frame { inset: 6px; }
+    header { top: 18px; left: 20px; gap: 12px; }
+    header .logo { width: 22px; height: 35px; } header .sep { height: 32px; }
+    header h1 { font-size: 18px; } header p { font-size: 10px; letter-spacing: 0; }
+    #info, #coSvg, #coLabels, #scrim, #scaleBar, #controls .hint, #nav .row { display: none; }
+    body.comp #fpanel { left: 0; right: 0; padding: 12px 20px 40px; bottom: 0; max-height: none; background: var(--bg); box-shadow: 0 -14px 22px var(--bg); }
+    body.comp #coSvg { display: block; }      /* the brackets around the chosen component */
+    #controls { left: 16px; right: 16px; bottom: 30px; width: auto; padding: 12px; gap: 10px; }
+    #controls .r { flex-wrap: nowrap; gap: 6px; } #controls label { min-width: 50px; font-size: 11px; letter-spacing: .04em; }
+    #controls button { padding: 8px 0; flex: 1 1 auto; white-space: nowrap; letter-spacing: 0; font-size: 13px; }
+    #nav { left: 16px; right: 16px; bottom: 222px; width: auto; }
+    #nav .btns { padding: 6px 10px; }
+    #fpanel { left: 20px; right: 20px; top: 54dvh; width: auto; max-height: calc(46dvh - 34px); }
+    #tourCap, body.focus #tourCap { left: 24px; right: 24px; width: auto; bottom: 8dvh; }
+    #tourCap b { font-size: 28px; } #tourCap p { font-size: 17px; }
+    #boardView.open { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    #bvLeft { padding: 60px 16px 16px; } #bvSvg { max-height: 44dvh; }
+    #bvRight { border-left: none; border-top: 1px solid var(--line); padding: 18px; min-height: 0; }
+  }
+  @media (max-height: 560px) and (orientation: landscape) {
+    #info, #controls .hint, #nav .row { display: none; }
+    header, #nav, #controls, #fpanel, #tourCap { zoom: .62; }
+    header { top: 26px; }
+    #fpanel { top: 120px; max-height: calc(100dvh / .62 - 160px); }
+    .co { font-size: 13px; }
+  }
   #fan { position: fixed; left: 0; right: 0; bottom: 5px; margin: 0; text-align: center; font-size: 11px; color: var(--muted); opacity: .75; pointer-events: none; z-index: 3; }
   body.tour #fan { display: none; }
 </style>
@@ -307,7 +344,7 @@
   <div class="r"><label>Color</label>
     <button data-color="white" class="on">White</button>
     <button data-color="black">Black</button>
-    <span style="color:var(--muted);font-size:12px;margin-left:auto">drag to rotate · scroll to explode · Ctrl+scroll to zoom</span>
+    <span class="hint" style="color:var(--muted);font-size:12px;margin-left:auto">drag to rotate · scroll to explode · Ctrl+scroll to zoom</span>
   </div>
 </div>
 
@@ -1113,17 +1150,20 @@ function aim(p) {
   const back = c.side === 'back' && twoSided(p);
   return { x: (back ? 1 - c.x : c.x) * W, y: c.y * H + (separated && c.dy || 0), z: (back ? -1 : 1) * ((c.z || 0) + (separated ? c.lift || 0 : 0)), k: Math.max(fk * 1.25, Math.min(fk * 3, k)) };
 }
+const upright = () => matchMedia('(max-width: 900px) and (orientation: portrait)').matches;   // a phone held upright
 function layout() {
-  const fit = Math.min(innerWidth / 1750, innerHeight / 980) * view.zoom;
+  const up = upright(), tour = document.body.classList.contains('tour');
+  const fit = (up ? focus < 0 ? Math.min(innerWidth / 820, innerHeight / 1730) * (1.27 - .27 * view.t) : Math.min(innerWidth / 680, innerHeight / 1650) : Math.min(innerWidth / 1750, innerHeight / 980)) * view.zoom;
+  const left = up ? 50 : focus >= 0 ? 61 : tour ? 50 : 47, top = up ? focus >= 0 ? 32 : tour ? 42 : 36 : 50;      // the scene's centre, in %
   const scene = document.getElementById('scene');
   const a = focus >= 0 ? aim(PARTS[focus]) : null, kf = a ? a.k : 1;
   document.body.classList.toggle('closed', focus < 0 && view.t < .15);
   document.body.classList.toggle('comp', focus >= 0 && coSel >= 0);
   const bar = document.getElementById('scaleBar');      // for the close-up
   bar.firstElementChild.style.width = 5 * S * fit * kf + 'px';
-  if (GLR) { GLR.layout(fit, kf, a); if (focus < 0) drawCallouts(); return; }
+  if (GLR) { GLR.layout(fit, kf, a, left, top); if (focus < 0) drawCallouts(); return; }
   scene.style.transform = `scale(${fit * kf})`;
-  scene.style.left = focus >= 0 ? '61%' : document.body.classList.contains('tour') ? '50%' : '47%';
+  scene.style.left = left + '%'; scene.style.top = top + '%';
   if (focus >= 0) {
     const p = PARTS[focus];
     const cx = px(p.x - DW / 2) + a.x, cy = px(p.y - DH / 2) + a.y, cz = zOf(p, focus) + a.z;
@@ -1186,7 +1226,7 @@ function drawCallouts() {
   list.forEach((c, k) => {
     if (c.side === 'top' ? view.rx > -3 : two && c.side !== facing) return;
     if (c.minor && !comp) return;
-    const a = p.el.querySelector(`.anc[data-c="${k}"]`);
+    const a = GLR || p.el.querySelector(`.anc[data-c="${k}"]`);
     if (!a) return;
     const r = GLR ? GLR.anchor(focus, c) : a.getBoundingClientRect();
     items.push({ c, k, ax: r.left, ay: r.top, col: r.left < midX ? 'L' : 'R' });
@@ -1447,7 +1487,17 @@ function endWheel(press) {
 }
 function flash(b, on) { const g = document.querySelector(`.wb[data-b="${b}"]`); if (g) g.style.opacity = on ? .55 : 1; if (GLR) GLR.button(); }
 stage.addEventListener('pointercancel', () => { if (drag && drag.wheel) endWheel(false); drag = null; stage.classList.remove('dragging'); });
+// two fingers: zoom
+const fingers = new Map(); let pinch = null;
+const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+addEventListener('pointerup', e => fingers.delete(e.pointerId), true); addEventListener('pointercancel', e => fingers.delete(e.pointerId), true);
 stage.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch') {
+    if (e.isPrimary) { fingers.clear(); pinch = null; }
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (fingers.size === 2) { if (drag && drag.wheel) endWheel(false); drag = null; stage.setPointerCapture(e.pointerId); pinch = { d: spread(), z: view.zoom }; return; }
+    if (fingers.size > 2 || pinch) return;
+  }
   if (drag || e.button) return;
   const hit = closed() && onWheel(e);
   if (hit) { stage.setPointerCapture(e.pointerId); startWheel(e, hit); return; }
@@ -1455,10 +1505,15 @@ stage.addEventListener('pointerdown', e => {
   stage.setPointerCapture(e.pointerId);
 });
 stage.addEventListener('pointermove', e => {
+  if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pinch) {
+    if (fingers.size === 2) { view.zoom = Math.max(.5, Math.min(3, pinch.z * spread() / pinch.d)); device.classList.remove('anim'); layout(); }
+    return;
+  }
   if (!drag) return;
   if (drag.wheel) return turnWheel(e);
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-  if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+  if (!drag.moved && Math.hypot(dx, dy) < (e.pointerType === 'touch' ? 9 : 4)) return;
   if (!drag.moved) { drag.moved = true; stage.classList.add('dragging'); device.classList.remove('anim'); document.querySelectorAll('[data-view]').forEach(b => b.classList.remove('on')); }
   view.ry = drag.ry + dx * .35;
   view.rx = Math.max(-80, Math.min(80, drag.rx - dy * .3));
@@ -1472,8 +1527,15 @@ stage.addEventListener('pointerup', e => {
   // a click: find what is under the pointer (pointer capture retargets the event)
   stage.releasePointerCapture(e.pointerId);
   if (GLR) {
-    const h = GLR.pick(e.clientX, e.clientY);
+    let h = GLR.pick(e.clientX, e.clientY);
+    // a finger is less precise than a mouse: also look around the point
+    if (e.pointerType === 'touch') for (let i = 0; i < 16 && (focus < 0 ? h.part : h.co) < 0; i++) h = GLR.pick(e.clientX + (i < 8 ? 9 : 18) * Math.cos(i * Math.PI / 4), e.clientY + (i < 8 ? 9 : 18) * Math.sin(i * Math.PI / 4));
     if (focus < 0) { if (h.part >= 0) enterFocus(h.part); } else if (h.co >= 0) selectComp(h.co);
+    else if (e.pointerType === 'touch' && h.part >= 0) {      // phones have no labels to tap: take the nearest component
+      const p = PARTS[focus], face = Math.cos((view.ry + (flipped ? 180 : 0)) * Math.PI / 180) >= 0 ? 'front' : 'back';
+      const near = CO[p.id].map((c, k) => { const a = GLR.anchor(focus, c); return [twoSided(p) && c.side !== face ? 1e9 : Math.hypot(a.left - e.clientX, a.top - e.clientY), k]; }).sort((a, b) => a[0] - b[0])[0];
+      if (near && near[0] < 45) selectComp(near[1]);
+    }
     return;
   }
   const hit = document.elementFromPoint(e.clientX, e.clientY);

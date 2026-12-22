@@ -288,7 +288,7 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   51.2 h and build `1deff32ec1`: make it again when the build is final.
 - 2026-12-21: the exploded view itself is public at **https://luca037.github.io/ipod_rockbox/** (GitHub Pages; this repo stays private, only `site/` is
   published, by `.github/workflows/pages.yml` on every push that changes it). Don't edit `site/` by hand: change `~/Documents/ipod_exploded`,
-  then `python3 tools/site/build.py ~/Documents/ipod_rockbox/site` there. Desktop only: phones get `phone.html` with the video (the page crashes Safari on iPhone).
+  then `python3 tools/site/build.py ~/Documents/ipod_rockbox/site` there. Phones get the real page since 2026-12-22 (iPhone test by the owner pending); if it crashes, the reload shows `phone.html` with the video.
   Since 2026-12-22 the iPod is drawn with WebGL (`gl.js`), because the HTML layers were slow in Safari; `?dom=1` shows the old drawing.
 
 ## Backlog
