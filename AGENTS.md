@@ -290,6 +290,13 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   published, by `.github/workflows/pages.yml` on every push that changes it). Don't edit `site/` by hand: change `~/Documents/ipod_exploded`,
   then `python3 tools/site/build.py ~/Documents/ipod_rockbox/site` there. Phones get the real page since 2026-12-22 (tested by the owner on an iPhone: no crashes); if it crashes, the reload shows `phone.html` with the video.
   Since 2026-12-22 the iPod is drawn with WebGL (`gl.js`), because the HTML layers were slow in Safari; `?dom=1` shows the old drawing.
+- 2026-12-22: 24 MHz battery run in progress (started 2026-12-21; "CPU boosted" was 3.9 % beforehand).
+- 2026-12-22: **the iPod can measure its own battery current** (earlier notes saying "voltage only" are wrong). The charger chip LTC4066 outputs battery
+  current / 1000 on its ISTAT pin, charging *and* discharging (datasheet), read by `adc_read(ADC_4066_ISTAT)` (`adc-ipod-pcf.c`). Shown as **Ibat** in
+  Debug -> View battery, 2nd page (mA = ADC * 2400 / 2048 with 64 MB, so ~1.2 mA steps). Datasheet gain tolerance in discharge ~+-15 %: fine for A/B
+  comparisons after averaging, absolute value needs one multimeter calibration. The screen is on while reading it, so playback current needs logging.
+  **Not yet checked on this iPod.** Plan after the run: log the averaged current in Battery Bench (screen off), then short A/B tests; then try a lower core
+  voltage at 24 MHz (PCF50605 DCDC1, 1.2 V now; back to 1.2 V before every boost). Owner has a multimeter and is willing to open the iPod.
 
 ## Backlog
 
