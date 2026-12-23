@@ -336,6 +336,8 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   plugin API 276 (install the whole zip). `tools/battery_log.py` prints the current weighted by the real asleep share (checked on synthetic data). The debug screen still shows
   the plain average. Another possible cause: the I2C read yields to other threads. Zip: `backups/builds/rockbox-24mhz-3a0b919fb0-261223.zip`.
   **Next:** install it, one 40 min screen-off test at ~3.8 V. Long runs predict ~27.5 mA weighted (31.3 / 1.14).
+- 2026-12-23: **`3a0b919fb0-261223` INSTALLED** (24 MHz + sampling fix; verified, config unchanged). `config.cfg` on the disk still said `brightness: 32` and had no
+  backlight timeout: the owner's brightness 8 was not saved yet (a Menu+Select reset loses unsaved settings, switching off with Play saves them).
 
 ## Backlog
 
