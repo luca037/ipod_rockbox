@@ -338,6 +338,10 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   **Next:** install it, one 40 min screen-off test at ~3.8 V. Long runs predict ~27.5 mA weighted (31.3 / 1.14).
 - 2026-12-23: **`3a0b919fb0-261223` INSTALLED** (24 MHz + sampling fix; verified, config unchanged). `config.cfg` on the disk still said `brightness: 32` and had no
   backlight timeout: the owner's brightness 8 was not saved yet (a Menu+Select reset loses unsaved settings, switching off with Play saves them).
+- 2026-12-24: **split-reading test: 25.4 mA, the "just after sleep" theory is wrong** (0 of ~6600 readings came right after a sleep). The readings probably always hit the same phase
+  of the decoding cycle (2nd reading ~2 mA lower than the 1st), so they aren't a true average; that would need random timing with a hardware timer. But the same build repeats within
+  1 % (25.7 / 25.4 mA): **fine for comparing one firmware with itself**, not different builds. Details in `measurements/README.md`. Owner's settings now saved: brightness 10,
+  backlight timeout 5 s. iPod still has `3a0b919fb0-261223`. **Next (proposed, owner to decide):** lower core voltage at 24 MHz, starting with a study of the voltage code.
 
 ## Backlog
 

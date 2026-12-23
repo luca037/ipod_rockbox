@@ -104,6 +104,7 @@ runs with each other. Compare at a similar battery voltage.
 |---|---|---|---|---|---|
 | 2026-12-23 | `2026-12-23_short_24mhz_bdf2afd71e.txt` | 24 MHz `bdf2afd71e-261222` | 3821→3795 mV | **25.7 mA** | 97.8 mW |
 | 2026-12-23 | `2026-12-23_short_custom_9a728b1e33.txt` | custom 30 MHz, one-core AAC `9a728b1e33-261222` | 3803→3792 mV | **31.3 mA** (stopped at 39 min) | 118.8 mW |
+| 2026-12-24 | `2026-12-24_short_24mhz_3a0b919fb0.txt` | 24 MHz + split readings `3a0b919fb0-261223` | 3805→3792 mV | **25.4 mA** (25.5 over the whole 59 min) | 96.4 mW |
 
 - One-minute averages stay within 24.9-26.7 mA. The first minute (screen on ~34 s, filling the buffer from the SD card) averaged 115 mA.
 - **The battery probably holds about 1450 mAh, not 2900**: 25.7 mA x 56.3 h (±15 % from the sensor, and not from a completely full charge). The earlier 53-59 mA
@@ -116,3 +117,11 @@ runs with each other. Compare at a similar battery voltage.
   This also makes the ~1450 mAh estimate a bit low, if the suspicion is right.
 - In the 30 MHz test, minutes 1-4 drew only 26.4 mA with the CPU asleep 36.7 % and no boosts, then changed abruptly to 31 mA: probably an MP3 (its decoder
   uses both cores; file not checked). It would also explain the "asleep ~37 %" windows in the 2026-12-11 run.
+- **2026-12-24, the "just after sleep" explanation is wrong:** of ~6600 readings with the core asleep 24 % of the time, **none** came within 500 us of a wake-up
+  (the code was checked in the disassembly). So there is nothing to weight, and the long-run prediction of ~27.5 mA was not reached.
+- What the double readings show: the 2nd is ~2 mA lower than the 1st (typically 25.8 -> 23.8), so the current is falling at the moment we look. Likely reason (not
+  proven): the power thread has a lower priority than the decoder and gets its turn only when a burst of decoding ends, so all readings hit the same phase of
+  the work cycle. The average is of that moment, not of the whole time. A true average needs readings at random times (a hardware timer).
+- **Repeatability is good:** the same build gave 25.7 and 25.4 mA in two tests (1 %). So the method is usable to compare one firmware with itself (e.g. at another core
+  voltage), not one build with another, and not for an absolute value (so the ~1450 mAh estimate is rougher than ±15 %).
+- Minutes with ~23.2 mA, 1st and 2nd reading equal: another kind of file (MP3?), not checked.
