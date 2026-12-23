@@ -310,6 +310,12 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   backlight timeout (default 15 s in use). Note: config.cfg of 2026-12-20 has `volume: -9` (earlier runs: -11 dB); ask which volume/headphones this run used.
   Headless simulator screenshots: SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy `rockboxui --root DIR --nobackground`, with an LD_PRELOAD shim that pushes key
   events with SDL_PushEvent (F5 = screenshot into DIR).
+- 2026-12-23: **24 MHz battery run done: 56.3 h, +14 % over `custom` at equal voltages** (~59 h estimated from an equally full charge). ~1-3 % of it is
+  probably Accessory Power Supply + Line Out being off. Volume was -11 dB (`.resume.cfg`; the `volume: -9` in config.cfg is stale). **`exp/24mhz` is the build to
+  continue from.** Log and notes in `measurements/`. `/battery_bench.txt` is still on the iPod under that name: rename it before the next run.
+- 2026-12-23: the FAT "not properly unmounted" flag is set again, since 2026-12-21 10:52 (iPod disconnected while mounted; before the run). Owner to run
+  `fsck.vfat -n` **before** we install anything. Then: install `rockbox-24mhz-bdf2afd71e-261222.zip` + PodOneWhite, then the current measurements.
+  Later: `CURRENT_NORMAL` (59 mA) is now too high, "time left" said 49 h at the start of a 56 h run.
 
 ## Backlog
 

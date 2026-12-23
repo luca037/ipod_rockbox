@@ -8,6 +8,7 @@ One line per run: date, file, build, conditions, result.
 | 2026-12-11 | `2026-12-11_custom_1deff32ec1.txt` (+ `.png`) | custom `1deff32ec1-261211` (powerstats, key lock, battery calibration) | same as baseline; full charge on a wall charger (4160 mV, 100 %); locked with Left+Right (screen off) | **51.2 h**, then stopped abruptly at 3466 mV / 3 % (no end line). Same drain as baseline over equal voltage ranges (±1 %) |
 | 2026-12-15 | `2026-12-15_race-to-idle_7954a12aa4.txt` (+ `.png`) | EXPERIMENT race to idle `7954a12aa4-261214` (custom + CPU always 80 MHz) | same as the custom run (wall charge, 4152 mV). Stopped on purpose by plugging in USB | 22.7 h down to 3784 mV / 43 %. **Lasts 25 % less than 30 MHz** over equal voltage ranges |
 | 2026-12-17 | no log | custom `1deff32ec1-261215` | same usage; Accessory Power Supply **off**, Line Out apparently still **on** (see notes). Battery Bench not running | **52.7 h** to a clean power-off, from Rockbox's own running-time counter |
+| 2026-12-21 | `2026-12-21_24mhz_b2b00372e6.txt` (+ `.png`) | 24 MHz `b2b00372e6-261220` (two-core AAC v2, 24 MHz without PLL) | same usage, volume -11 dB (briefly changed by accident a few times), brightness 32; Accessory Power Supply and Line Out **off**; started at 4131 mV (the custom run: 4160) | **56.3 h** to a clean power-off (3343 mV). **Lasts 14 % longer than the custom run** over equal voltages (4090→3500 mV) |
 
 ## Notes on the baseline run (2026-12-08)
 
@@ -73,3 +74,23 @@ One line per run: date, file, build, conditions, result.
   the fair gain is more like **+0.8 h (~1.5 %)**. Runs vary by ~1 % and the starting voltage is unknown: not proof of a gain.
 - Settings: `config.cfg` has `accessory power supply: off` but no `lineout` line. Only non-default values are written and the default
   is on, so line out was most likely still on.
+
+## Notes on the 24 MHz run (2026-12-21): best so far, +14 %
+
+- Hours between equal voltages (31-min running median), same method as for race to idle:
+
+  | mV | baseline | custom | 24 MHz | 24 MHz ÷ custom | 24 MHz ÷ baseline |
+  |---|---|---|---|---|---|
+  | 4090→3950 | 8.67 | 8.72 | 10.13 | 1.16 | 1.17 |
+  | 4090→3850 | 16.65 | 16.07 | 19.17 | 1.19 | 1.15 |
+  | 4090→3700 | 38.15 | 37.92 | 44.19 | 1.17 | 1.16 |
+  | 4090→3500 | 46.77 | 46.73 | 53.17 | 1.14 | 1.14 |
+
+- The widest range is the fairest: **+14 %**, far outside the ~1 % spread between the two 30 MHz runs.
+- It started less full: 4090 mV was reached after 2.2 h (custom: 4.3 h). From a charge like the custom run's, estimate **~59 h**
+  (4.3 h x 1.14 + 53.2 + 1.0 h; calculated, not measured).
+- Not only the clock: Accessory Power Supply and Line Out were on in the custom run and off here (estimated ~1-3 % together). The rest,
+  roughly +11-13 %, is the 24 MHz mode with the two-core decoder: about twice the ~6 % the clock model predicted. Turning the PLL
+  off is a likely reason (the model has no term for it), not proven.
+- Power stats: boosted 0.30 % (custom 4.19 %), CPU asleep 25.6 % (custom 2.4 %), storage powered 0.36 %, 2.2 power-ons/h (custom 1/h),
+  backlight 0.52 % (custom 0.12 %, so this run was slightly disadvantaged). The asleep share is steady throughout: it played all the time.
