@@ -316,6 +316,10 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
 - 2026-12-23: the FAT "not properly unmounted" flag is set again, since 2026-12-21 10:52 (iPod disconnected while mounted; before the run). Owner to run
   `fsck.vfat -n` **before** we install anything. Then: install `rockbox-24mhz-bdf2afd71e-261222.zip` + PodOneWhite, then the current measurements.
   Later: `CURRENT_NORMAL` (59 mA) is now too high, "time left" said 49 h at the start of a 56 h run.
+- 2026-12-23: `fsck.vfat -n` clean apart from the dirty flag. **INSTALLED `bdf2afd71e-261222`** (`exp/24mhz` + battery current logging) and the PodOneWhite theme
+  (not selected yet); all files verified, config unchanged, tcodec line re-added. Backup of the previous `.rockbox/`: `backups/rockbox-b2b00372e6-261220-24mhz/`.
+  Run log renamed on the iPod to `/battery_bench_24mhz_2026-12-21.txt`. **Next:** 40 min Battery Bench with the screen off on this build, then the same on
+  `rockbox-custom-9a728b1e33-261222.zip` at a similar battery level: the current should differ by about 14 % if the short method is reliable.
 
 ## Backlog
 
