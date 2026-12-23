@@ -330,6 +330,7 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   sampling bias (readings taken just after wake-up, and only the 24 MHz build sleeps much). OK for same-firmware comparisons; to do: readings split into "core was
   asleep" / "was awake" and weighted by the asleep share. **iPod is back on 24 MHz `bdf2afd71e-261222`** (verified, tcodec line re-added).
   **Next:** owner measures the current at brightness 32/24/16/8 in Debug -> Power stats; then the sampling fix; then lower core voltage.
+- 2026-12-23: owner set **brightness 8** (was 32) with the white theme: readable, keeping it. No current-vs-brightness measurements, by choice: don't ask again.
 
 ## Backlog
 
