@@ -37,3 +37,10 @@ Rockbox plugin **Battery Bench** (`apps/plugins/battery_bench.c`, on the device 
 `tools/battery_log.py measurements/<file>.txt --plot measurements/<file>.png`
 prints duration, voltage/level start→end, end reason, voltage slope (mV/h), and warns about samples taken with
 charger/USB attached or missing samples. Several files/runs can go in one call to compare them on one plot.
+
+## Short tests (current logging, ~40 min)
+- **Before connecting USB, switch the iPod off** (hold Play until it's off). Battery Bench keeps its samples in RAM until the disk is next used;
+  a short test may never use it, and connecting USB doesn't write them. A clean power-off does. Never reset with Menu+Select: that loses them.
+- **Charge for hours, not to a displayed %.** The voltage (so the %) reads too high during and just after charging: on 2026-12-23, after ~70 min on the
+  computer's USB from empty, it showed 72 %, then 53 % 40 minutes later.
+- Eject on the computer before unplugging, or the FAT "not properly unmounted" flag gets set.
