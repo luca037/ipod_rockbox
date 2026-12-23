@@ -94,3 +94,16 @@ One line per run: date, file, build, conditions, result.
   off is a likely reason (the model has no term for it), not proven.
 - Power stats: boosted 0.30 % (custom 4.19 %), CPU asleep 25.6 % (custom 2.4 %), storage powered 0.36 %, 2.2 power-ons/h (custom 1/h),
   backlight 0.52 % (custom 0.12 %, so this run was slightly disadvantaged). The asleep share is steady throughout: it played all the time.
+
+## Short current tests (from 2026-12-23)
+
+Battery Bench ~40 min with the iPod's own current sensor (LTC4066 ISTAT), screen off; average over minutes 5 to 40. Not calibrated (±15 %), so compare
+runs with each other. Compare at a similar battery voltage.
+
+| Date | File | Build | Battery voltage | Current | Power |
+|---|---|---|---|---|---|
+| 2026-12-23 | `2026-12-23_short_24mhz_bdf2afd71e.txt` | 24 MHz `bdf2afd71e-261222` | 3821→3795 mV | **25.7 mA** | 97.8 mW |
+
+- One-minute averages stay within 24.9-26.7 mA. The first minute (screen on ~34 s, filling the buffer from the SD card) averaged 115 mA.
+- **The battery probably holds about 1450 mAh, not 2900**: 25.7 mA x 56.3 h (±15 % from the sensor, and not from a completely full charge). The earlier 53-59 mA
+  figures were derived from the label. Upstream's 24 mA fits.

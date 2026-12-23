@@ -320,6 +320,12 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   (not selected yet); all files verified, config unchanged, tcodec line re-added. Backup of the previous `.rockbox/`: `backups/rockbox-b2b00372e6-261220-24mhz/`.
   Run log renamed on the iPod to `/battery_bench_24mhz_2026-12-21.txt`. **Next:** 40 min Battery Bench with the screen off on this build, then the same on
   `rockbox-custom-9a728b1e33-261222.zip` at a similar battery level: the current should differ by about 14 % if the short method is reliable.
+- 2026-12-23: **current logging works: 25.7 mA** (97.8 mW at ~3.8 V) on the 24 MHz build, screen off, steady to ~±1 mA per minute. With the 56.3 h run this means a **real
+  battery capacity of ~1450 mAh** (±15 %), about half its label. See "Short current tests" in `measurements/README.md`.
+  Short tests: **switch the iPod off before connecting USB**, otherwise the samples stay in RAM (`docs/battery-test-protocol.md`).
+- 2026-12-23: **`custom` with current logging INSTALLED for the comparison test, `9a728b1e33-261222`** (one-core AAC, 30 MHz; verified, config unchanged). Same settings as the
+  24 MHz test (accessory supply + line out off). If the method is reliable expect roughly 28.5-29.5 mA. **Afterwards reinstall the 24 MHz build**
+  (`rockbox-24mhz-bdf2afd71e-261222.zip`, plus the tcodec line).
 
 ## Backlog
 
