@@ -1,0 +1,150 @@
+From a5c09cb6d7b54e5fd00cc7a6cc13da10cc12e55a Mon Sep 17 00:00:00 2001
+From: luca <lucapiai98@proton.me>
+Date: Wed, 23 Dec 2026 22:30:29 +0100
+Subject: [PATCH 10/10] powerstats: current readings split by core asleep/awake
+ before
+
+Every reading needs the core awake, and it may still show the current of the
+sleep before it. Count those apart and read twice, so the average can be
+weighted by the real asleep time and the delay can be checked.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ apps/plugin.h                                 |  2 +-
+ apps/plugins/battery_bench.c                  |  2 +-
+ firmware/export/powerstats.h                  |  9 +++++++++
+ firmware/powerstats.c                         | 12 ++++++++++++
+ firmware/target/arm/ipod/powermgmt-ipod-pcf.c | 13 +++++++++++++
+ 5 files changed, 36 insertions(+), 2 deletions(-)
+
+diff --git a/apps/plugin.h b/apps/plugin.h
+index 1bcccc929..e875856d7 100644
+--- a/apps/plugin.h
++++ b/apps/plugin.h
+@@ -177,7 +177,7 @@ int plugin_open(const char *plugin, const char *parameter);
+  * when this happens please take the opportunity to sort in
+  * any new functions "waiting" at the end of the list.
+  */
+-#define PLUGIN_API_VERSION 275
++#define PLUGIN_API_VERSION 276
+ 
+ /* 239 Marks the removal of ARCHOS HWCODEC and CHARCELL */
+ 
+diff --git a/apps/plugins/battery_bench.c b/apps/plugins/battery_bench.c
+index aca2d8c6d..2cd7f6254 100644
+--- a/apps/plugins/battery_bench.c
++++ b/apps/plugins/battery_bench.c
+@@ -470,7 +470,7 @@ static void flush_buffer(void)
+         );
+ #ifdef HAVE_POWERSTATS
+         /* build the extra columns in memory and write them at once */
+-        char line[256]; /* worst case ~200 bytes */
++        static char line[384]; /* worst case ~280 bytes; not on the small stack */
+         int len = rb->snprintf(line, sizeof(line), ",  %lu",
+                                (unsigned long)bat[i].ps_elapsed_ms);
+         for (int j = 0; j < PS_NUM_STATES; j++)
+diff --git a/firmware/export/powerstats.h b/firmware/export/powerstats.h
+index b9283f908..91f1ec64d 100644
+--- a/firmware/export/powerstats.h
++++ b/firmware/export/powerstats.h
+@@ -51,6 +51,14 @@ enum powerstats_counter
+     PC_SECTORS_WRITTEN,
+     PC_CURRENT_SAMPLES, /* battery current readings, only without charger */
+     PC_CURRENT_SUM,     /* sum of these readings, in raw ADC units */
++    /* The current differs between core asleep and awake, but a reading always
++     * needs the core awake. So also count the readings taken right after the
++     * core slept, and repeat every reading at once: if the 2nd one of those is
++     * higher, the pin was still showing the "asleep" current. */
++    PC_CURRENT_IDLE_SAMPLES, /* readings taken right after a sleep */
++    PC_CURRENT_IDLE_SUM,     /* sum of these */
++    PC_CURRENT_SUM2,         /* sum of the 2nd readings, all */
++    PC_CURRENT_IDLE_SUM2,    /* sum of the 2nd readings, right after a sleep */
+     PC_NUM_COUNTERS
+ };
+ 
+@@ -79,6 +87,7 @@ void powerstats_reset(void);
+ void powerstats_set(enum powerstats_state s, bool on);
+ void powerstats_add(enum powerstats_counter c, unsigned int n);
+ void powerstats_get(struct powerstats *out);
++uint32_t powerstats_awake_us(void); /* time since the main core last slept */
+ const char *powerstats_state_name(enum powerstats_state s);
+ const char *powerstats_counter_name(enum powerstats_counter c);
+ 
+diff --git a/firmware/powerstats.c b/firmware/powerstats.c
+index fc1265af9..df638a65e 100644
+--- a/firmware/powerstats.c
++++ b/firmware/powerstats.c
+@@ -35,6 +35,7 @@
+ static struct
+ {
+     uint32_t last_fold;             /* timestamp of the last fold */
++    uint32_t last_wake;             /* when the main core last woke up */
+     uint64_t elapsed_us;
+     uint64_t state_us[PS_NUM_STATES];
+     bool     state_on[PS_NUM_STATES];
+@@ -79,6 +80,8 @@ void powerstats_set(enum powerstats_state s, bool on)
+     {
+         fold(ps_now());
+         ps.state_on[s] = on;
++        if (s == PS_CPU_SLEEP && !on)
++            ps.last_wake = ps.last_fold;
+     }
+     restore_irq(oldlevel);
+ }
+@@ -112,6 +115,11 @@ void powerstats_get(struct powerstats *out)
+     restore_irq(oldlevel);
+ }
+ 
++uint32_t powerstats_awake_us(void)
++{
++    return ps_now() - ps.last_wake;
++}
++
+ const char *powerstats_state_name(enum powerstats_state s)
+ {
+     static const char * const names[PS_NUM_STATES] =
+@@ -140,6 +148,10 @@ const char *powerstats_counter_name(enum powerstats_counter c)
+         [PC_SECTORS_WRITTEN] = "Sectors written",
+         [PC_CURRENT_SAMPLES] = "Current samples",
+         [PC_CURRENT_SUM]     = "Current ADC sum",
++        [PC_CURRENT_IDLE_SAMPLES] = "Current idle smpl",
++        [PC_CURRENT_IDLE_SUM]     = "Current idle sum",
++        [PC_CURRENT_SUM2]         = "Current 2nd sum",
++        [PC_CURRENT_IDLE_SUM2]    = "Current idle 2nd",
+     };
+     return names[c];
+ }
+diff --git a/firmware/target/arm/ipod/powermgmt-ipod-pcf.c b/firmware/target/arm/ipod/powermgmt-ipod-pcf.c
+index 15dd565ac..0ce7c012a 100644
+--- a/firmware/target/arm/ipod/powermgmt-ipod-pcf.c
++++ b/firmware/target/arm/ipod/powermgmt-ipod-pcf.c
+@@ -142,13 +142,26 @@ void lineout_set(bool enable)
+ #if defined(HAVE_POWERSTATS) && defined(HAVE_CURRENT_STATS)
+ /* The LTC4066 reports the battery current in both directions, without a sign:
+  * only count it while nothing but the battery can be powering the iPod. */
++#define IDLE_BEFORE_US 500 /* awake for less than this: it was asleep before */
++
+ void powerstats_sample_current(void)
+ {
++    /* first of all, before spending time awake here */
++    bool idle = powerstats_awake_us() < IDLE_BEFORE_US;
++
+     if (power_input_status() != POWER_INPUT_NONE)
+         return;
+ 
+     unsigned int raw = adc_scan(ADC_4066_ISTAT);
++    unsigned int raw2 = adc_scan(ADC_4066_ISTAT);
+     POWERSTATS_ADD(PC_CURRENT_SUM, raw);
++    POWERSTATS_ADD(PC_CURRENT_SUM2, raw2);
+     POWERSTATS_ADD(PC_CURRENT_SAMPLES, 1);
++    if (idle)
++    {
++        POWERSTATS_ADD(PC_CURRENT_IDLE_SUM, raw);
++        POWERSTATS_ADD(PC_CURRENT_IDLE_SUM2, raw2);
++        POWERSTATS_ADD(PC_CURRENT_IDLE_SAMPLES, 1);
++    }
+ }
+ #endif
+-- 
+2.56.1
+

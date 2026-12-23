@@ -1,7 +1,7 @@
 From 1deff32ec1ca106a92d7422e429d06e891226e1f Mon Sep 17 00:00:00 2001
 From: luca <lucapiai98@proton.me>
 Date: Fri, 11 Dec 2026 10:05:15 +0100
-Subject: [PATCH 8/8] softlock: locking turns the screen off; wait for full
+Subject: [PATCH 08/10] softlock: locking turns the screen off; wait for full
  release
 
 - After a lock/unlock, wait until every button is up (max 3 s), then the

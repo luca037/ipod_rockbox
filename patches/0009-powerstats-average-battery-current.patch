@@ -1,7 +1,7 @@
 From 9a728b1e337796c68740d6c5a45903ef378fe8f1 Mon Sep 17 00:00:00 2001
 From: luca <lucapiai98@proton.me>
 Date: Tue, 22 Dec 2026 15:40:01 +0100
-Subject: [PATCH] powerstats: average battery current
+Subject: [PATCH 09/10] powerstats: average battery current
 
 The LTC4066 charger chip reports the battery current on an ADC channel.
 Read it twice a second in the power thread, which is awake then anyway,

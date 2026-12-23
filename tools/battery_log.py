@@ -126,6 +126,46 @@ def current_summary(run, window=None):
         print(f"               {c['dark_ma']:6.2f} mA with the backlight off ({c['dark_min']} min)")
 
 
+def split_stats(run, window=None):
+    """Current readings split by whether the main core slept just before them, over the minutes with the backlight off.
+
+    Every reading needs the core awake, so the plain average can over- or under-represent sleep. Weight both groups by the
+    real asleep share instead. Returns None for logs without the "Current idle ..." columns."""
+    names = ps_columns(run)
+    if not names or "Current idle smpl" not in names:
+        return None
+    cols = ("Elapsed ms", "CPU asleep ms", "Current samples", "Current ADC sum", "Current 2nd sum",
+            "Current idle smpl", "Current idle sum", "Current idle 2nd")
+    ix, bl = [names.index(c) for c in cols], names.index("Backlight ms")
+    rows = [x for x in run["samples"] if len(x["ps"]) == len(names)
+            and (not window or window[0] <= x["secs"] / 3600 <= window[1])]
+    t = [0] * len(cols)
+    for a, b in zip(rows, rows[1:]):
+        d = [b["ps"][i] - a["ps"][i] for i in ix]
+        if d[2] <= 0 or min(d) < 0 or a["power"] or b["power"] or b["ps"][bl] != a["ps"][bl]:
+            continue
+        t = [x + y for x, y in zip(t, d)]
+    ms, asleep, n, q, q2, i_n, i_q, i_q2 = t
+    if not ms or not i_n or n == i_n:
+        return None
+    asleep /= ms
+    idle, idle2 = i_q / i_n * MA_PER_RAW, i_q2 / i_n * MA_PER_RAW
+    busy, busy2 = (q - i_q) / (n - i_n) * MA_PER_RAW, (q2 - i_q2) / (n - i_n) * MA_PER_RAW
+    return {"asleep": asleep, "idle_share": i_n / n, "idle": idle, "idle2": idle2, "busy": busy, "busy2": busy2,
+            "weighted": asleep * idle + (1 - asleep) * busy}
+
+
+def split_summary(run, window=None):
+    c = split_stats(run, window)
+    if not c:
+        return
+    print(f"               {c['weighted']:6.2f} mA weighted by the real asleep time (backlight off)")
+    print(f"               right after a sleep: {c['idle']:.2f} mA, read again at once {c['idle2']:.2f}; "
+          f"otherwise {c['busy']:.2f}, again {c['busy2']:.2f}")
+    print(f"               {100 * c['idle_share']:.1f} % of the readings came right after a sleep, "
+          f"the core slept {100 * c['asleep']:.1f} % of the time")
+
+
 def ps_summary(run):
     names = ps_columns(run)
     if not names:
@@ -167,6 +207,7 @@ def summarize(i, run, window):
     else:
         print(f"  slope        {slope:7.2f} mV/h over {where} ({n} samples)")
     current_summary(run, window)
+    split_summary(run, window)
     ps_summary(run)
     if powered:
         print(f"  WARNING      {powered} samples with charger/USB attached: the run isn't a clean discharge")

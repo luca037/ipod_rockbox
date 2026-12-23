@@ -331,6 +331,11 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   asleep" / "was awake" and weighted by the asleep share. **iPod is back on 24 MHz `bdf2afd71e-261222`** (verified, tcodec line re-added).
   **Next:** owner measures the current at brightness 32/24/16/8 in Debug -> Power stats; then the sampling fix; then lower core voltage.
 - 2026-12-23: owner set **brightness 8** (was 32) with the white theme: readable, keeping it. No current-vs-brightness measurements, by choice: don't ask again.
+- 2026-12-23: **sampling fix written** (patch `0010`, on `custom` a5c09cb6d and `exp/24mhz` 3a0b919fb; builds, **not on the iPod yet**). Readings taken within 500 us of the
+  main core waking up are also counted apart, and every reading is repeated at once (2nd higher than 1st right after a sleep = the pin lags). Four new log columns;
+  plugin API 276 (install the whole zip). `tools/battery_log.py` prints the current weighted by the real asleep share (checked on synthetic data). The debug screen still shows
+  the plain average. Another possible cause: the I2C read yields to other threads. Zip: `backups/builds/rockbox-24mhz-3a0b919fb0-261223.zip`.
+  **Next:** install it, one 40 min screen-off test at ~3.8 V. Long runs predict ~27.5 mA weighted (31.3 / 1.14).
 
 ## Backlog
 
