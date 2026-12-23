@@ -103,7 +103,16 @@ runs with each other. Compare at a similar battery voltage.
 | Date | File | Build | Battery voltage | Current | Power |
 |---|---|---|---|---|---|
 | 2026-12-23 | `2026-12-23_short_24mhz_bdf2afd71e.txt` | 24 MHz `bdf2afd71e-261222` | 3821→3795 mV | **25.7 mA** | 97.8 mW |
+| 2026-12-23 | `2026-12-23_short_custom_9a728b1e33.txt` | custom 30 MHz, one-core AAC `9a728b1e33-261222` | 3803→3792 mV | **31.3 mA** (stopped at 39 min) | 118.8 mW |
 
 - One-minute averages stay within 24.9-26.7 mA. The first minute (screen on ~34 s, filling the buffer from the SD card) averaged 115 mA.
 - **The battery probably holds about 1450 mAh, not 2900**: 25.7 mA x 56.3 h (±15 % from the sensor, and not from a completely full charge). The earlier 53-59 mA
   figures were derived from the label. Upstream's 24 mA fits.
+- **30 MHz draws 22 % more than 24 MHz in this test, but the long runs differed by only 14 %** (and there the 30 MHz run also had accessory supply + line out on,
+  which should have made the gap bigger). So the short method gets the direction right but exaggerates this difference.
+  Suspected, not proven: readings are taken twice a second right after the CPU wakes up. The 24 MHz build sleeps 26 % of the time, so its readings
+  may catch the lower sleeping current too often; the 30 MHz build almost never sleeps. Until checked, trust it for comparisons between builds with
+  the same sleep share (e.g. the same firmware at another voltage or brightness), not for small differences between different ones.
+  This also makes the ~1450 mAh estimate a bit low, if the suspicion is right.
+- In the 30 MHz test, minutes 1-4 drew only 26.4 mA with the CPU asleep 36.7 % and no boosts, then changed abruptly to 31 mA: probably an MP3 (its decoder
+  uses both cores; file not checked). It would also explain the "asleep ~37 %" windows in the 2026-12-11 run.

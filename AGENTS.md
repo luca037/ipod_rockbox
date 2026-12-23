@@ -326,6 +326,10 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
 - 2026-12-23: **`custom` with current logging INSTALLED for the comparison test, `9a728b1e33-261222`** (one-core AAC, 30 MHz; verified, config unchanged). Same settings as the
   24 MHz test (accessory supply + line out off). If the method is reliable expect roughly 28.5-29.5 mA. **Afterwards reinstall the 24 MHz build**
   (`rockbox-24mhz-bdf2afd71e-261222.zip`, plus the tcodec line).
+- 2026-12-23: **short test of `custom` (30 MHz): 31.3 mA vs 25.7 mA at 24 MHz: +22 %, but the long runs say +14 %.** Right direction, exaggerated size; suspected
+  sampling bias (readings taken just after wake-up, and only the 24 MHz build sleeps much). OK for same-firmware comparisons; to do: readings split into "core was
+  asleep" / "was awake" and weighted by the asleep share. **iPod is back on 24 MHz `bdf2afd71e-261222`** (verified, tcodec line re-added).
+  **Next:** owner measures the current at brightness 32/24/16/8 in Debug -> Power stats; then the sampling fix; then lower core voltage.
 
 ## Backlog
 
