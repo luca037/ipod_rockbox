@@ -342,6 +342,9 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   of the decoding cycle (2nd reading ~2 mA lower than the 1st), so they aren't a true average; that would need random timing with a hardware timer. But the same build repeats within
   1 % (25.7 / 25.4 mA): **fine for comparing one firmware with itself**, not different builds. Details in `measurements/README.md`. Owner's settings now saved: brightness 10,
   backlight timeout 5 s. iPod still has `3a0b919fb0-261223`. **Next (proposed, owner to decide):** lower core voltage at 24 MHz, starting with a study of the voltage code.
+- 2026-12-24: **core voltage study: `docs/core-voltage-study-2026-12-24.md`.** The PP5022 family is specified for 1.0-1.2 V with voltage scaling; Rockbox always uses 1.2 V. Worth trying
+  at 24 MHz, not below 1.0 V. The code must: raise the voltage before each boost with a busy-waiting I2C write, protect other PCF50605 reads, write 1.2 V before the first boost in
+  `apps/main.c`, and keep full voltage while the storage is powered. **Next (owner to decide):** write it as a debug menu option that isn't saved.
 
 ## Backlog
 
