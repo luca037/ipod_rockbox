@@ -357,6 +357,9 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
 - 2026-12-24: **core voltage: the iPod FROZE while browsing menus with music** (owner tried 1000, 1050, 1100; which ones froze is to be confirmed), although checksums at
   1050 and 1000 are correct. So "works down to 1100" above is **not established**. Checksums don't exercise menus, screen, storage power-up or voltage changes. No battery run at a
   lowered voltage until this is explained. Next: heavy browsing at 1175 mV (same code, near-normal voltage) to tell a code bug from too little voltage.
+- 2026-12-24: froze at **all three** (1000, 1050, 1100 mV), once with an "... abort ..." crash message; **1175 mV was fine** (one browsing session). Likely too little voltage or too big a
+  jump, not a code bug. Proposed last try (owner to decide): change the voltage in 25 mV steps with a wait at each. If 1100 still freezes, drop the idea and go back to
+  `rockbox-24mhz-3a0b919fb0-261223.zip`: 1150-1175 would save only ~1-3 % (estimate). fsck clean; dirty flag still set, harmless.
 
 ## Backlog
 

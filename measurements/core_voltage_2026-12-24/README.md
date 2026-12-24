@@ -24,3 +24,12 @@ many voltage changes that browsing causes. So a matching checksum does not mean 
 Possible causes, not told apart yet: (1) voltage too low for some part of the chip, (2) the voltage *changes* (one 100-200 mV jump, 1 ms wait),
 (3) a bug in the switching code (none found on re-reading), (4) something in the 24 MHz firmware itself.
 Test to separate them without new firmware: browse heavily at 1175 mV. It uses all the same code and as many changes, but almost normal voltage.
+
+### Owner's answers, and the 1175 mV test
+
+It froze at **all three** voltages (1000, 1050, 1100 mV; 1100 had only been tried briefly before). From memory, which freeze belongs to which voltage isn't recorded:
+1. song screen, backlight off, song time stopped (music: not remembered); 2. in the menu, backlight on, music stopped;
+3. backlight off, a message with "... abort ..." (most likely Rockbox's "Data abort" / "Prefetch abort" crash screen: the CPU used a wrong address), music stopped.
+**1175 mV, music + browsing: no freeze** (one session). So the switching code probably isn't the cause: too low a voltage, or too big a jump, is more likely.
+Two of the freezes happened with the backlight off, so using the low voltage only then would not be a fix.
+fsck after the freezes: clean, only the dirty flag.
