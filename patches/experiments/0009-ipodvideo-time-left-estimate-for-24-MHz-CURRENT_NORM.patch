@@ -1,0 +1,34 @@
+From f2998852a9f662a575dc8d06bdaf25ea85705f91 Mon Sep 17 00:00:00 2001
+From: luca <lucapiai98@proton.me>
+Date: Thu, 24 Dec 2026 12:06:41 +0100
+Subject: [PATCH] ipodvideo: time left estimate for 24 MHz (CURRENT_NORMAL 59
+ -> 52)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ firmware/export/config/ipodvideo.h | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/firmware/export/config/ipodvideo.h b/firmware/export/config/ipodvideo.h
+index 7ee6fea53..c10e69609 100644
+--- a/firmware/export/config/ipodvideo.h
++++ b/firmware/export/config/ipodvideo.h
+@@ -166,12 +166,13 @@
+    `battery capacity: 2900`). See measurements/README.md.
+    - voltage -> % tables: firmware/target/arm/ipod/powermgmt-ipod-pcf.c
+    - CURRENT_NORMAL: only feeds the "time left" estimate, which is
+-     capacity setting / current; 2900 mAh / 59 mA = 49 h at 100 %. */
++     capacity setting / current; 2900 mAh / 52 mA = 56 h at 100 %. */
+ #define CUSTOM_BATTERY_CALIBRATION
+ 
+ /* define current usage levels */
+ #ifdef CUSTOM_BATTERY_CALIBRATION
+-#define CURRENT_NORMAL     59  /* measured: 2900 mAh setting / 49.1 h playback */
++#define CURRENT_NORMAL     52  /* best fit to the 56.3 h run at 24 MHz, with the
++                                * 2900 mAh setting (59 was for 30 MHz) */
+ #else
+ #define CURRENT_NORMAL     24  /* 30MHz clock, LCD off, accessory supply on */
+ #endif
+-- 
+2.56.1
+

@@ -369,6 +369,9 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   to do when it's connected: `fsck.vfat -n`, back up, install `backups/builds/rockbox-24mhz-3a0b919fb0-261223.zip` with `tools/install_ipod.sh`.
 - 2026-12-24: **iPod is back on the normal 24 MHz firmware, `3a0b919fb0-261223`** (verified, config unchanged, tcodec line there; `fsck.vfat -n` clean before it, except the dirty flag).
   Backup of the last voltage build: `backups/rockbox-d81d0ae0c4-261224-corevoltage-gradual/`. This is the build to keep unless something better comes up.
+- 2026-12-24: **"time left" corrected and INSTALLED, `f2998852a9-261224`** (`exp/24mhz`, patch `experiments/0009`, zip in `backups/builds/`; built in `build-test/`): `CURRENT_NORMAL` 59 -> 52, fitted to
+  the 56.3 h log (mean error 0.5 h instead of 3.2 h; shows ~56 h at 100 %). It's not the real current (~25 mA): it only works with `battery capacity: 2900`, which must stay. `custom` keeps 59
+  (right for 30 MHz). Only that value differs from `3a0b919fb0`. Backup before it: `backups/rockbox-3a0b919fb0-261223-24mhz-2/`. Patch 0009 applies after 0006 + 0009/0010 of `patches/`, without 0007/0008.
 
 ## Backlog
 
