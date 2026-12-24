@@ -360,8 +360,8 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
 - 2026-12-24: froze at **all three** (1000, 1050, 1100 mV), once with an "... abort ..." crash message; **1175 mV was fine** (one browsing session). Likely too little voltage or too big a
   jump, not a code bug. Proposed last try (owner to decide): change the voltage in 25 mV steps with a wait at each. If 1100 still freezes, drop the idea and go back to
   `rockbox-24mhz-3a0b919fb0-261223.zip`: 1150-1175 would save only ~1-3 % (estimate). fsck clean; dirty flag still set, harmless.
-- 2026-12-24: **gradual voltage version WRITTEN, `d81d0ae0c4-261224`, NOT INSTALLED yet** (`exp/core-voltage`, patch `experiments/0008`, zip `backups/builds/rockbox-corevoltage-gradual-d81d0ae0c4-261224.zip`): 25 mV steps,
-  500 us after each, 1 ms more at the end of a raise. The screen counts changes and I2C errors. PC test passes and catches 5 bugs added on purpose. The iPod still has `624a40d55e-261224`.
+- 2026-12-24: **gradual voltage version INSTALLED, `d81d0ae0c4-261224`** (`exp/core-voltage`, patch `experiments/0008`, zip `backups/builds/rockbox-corevoltage-gradual-d81d0ae0c4-261224.zip`): 25 mV steps,
+  500 us after each, 1 ms more at the end of a raise. The screen counts changes and I2C errors. PC test passes and catches 5 bugs added on purpose. Backup of the previous `.rockbox/`: `rockbox-624a40d55e-261224-corevoltage/` in `backups/`.
   Test: 30 min of music + heavy browsing at 1100 mV. If it freezes, drop the idea (see above).
 
 ## Backlog
