@@ -13,3 +13,14 @@ The logs don't record voltage or boosting: the table follows the owner's account
 | 18 | 1150 mV | off | a75d90b0 |
 
 All identical: decoding is correct at 1150 and 1100 mV. Listening at 1100 mV (skip, seek, pause, lock): no problems.
+
+## Second round, same day: 1050 and 1000 mV
+
+Logs 19 and 20: both a75d90b0, so decoding is correct there too (which log is which voltage isn't recorded).
+**But the iPod froze** (Menu+Select needed) after a while of listening, on going back to the menu to change song. The owner names 1000, 1050 and 1100 mV;
+whether it froze at each of them is still to be confirmed. The checksum test only exercises CPU, IRAM and RAM: not the menus, screen, storage power-up or the
+many voltage changes that browsing causes. So a matching checksum does not mean a voltage is safe.
+
+Possible causes, not told apart yet: (1) voltage too low for some part of the chip, (2) the voltage *changes* (one 100-200 mV jump, 1 ms wait),
+(3) a bug in the switching code (none found on re-reading), (4) something in the 24 MHz firmware itself.
+Test to separate them without new firmware: browse heavily at 1175 mV. It uses all the same code and as many changes, but almost normal voltage.

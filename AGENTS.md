@@ -354,6 +354,9 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
 - 2026-12-24: **core voltage works on the iPod down to 1100 mV**: decoded sound bit-identical at 1200 / 1150 / 1100 mV (24 MHz), listening at 1100 fine (`measurements/core_voltage_2026-12-24/`).
   Next, same firmware: checksum at 1050 and 1000 mV (boost off), listening, then a 40 min Battery Bench test at the chosen voltage (compare with 25.4-25.7 mA at 1200).
   Known mistake: the Core voltage screen says "Menu: exit", but it's Left. Fix in the next build.
+- 2026-12-24: **core voltage: the iPod FROZE while browsing menus with music** (owner tried 1000, 1050, 1100; which ones froze is to be confirmed), although checksums at
+  1050 and 1000 are correct. So "works down to 1100" above is **not established**. Checksums don't exercise menus, screen, storage power-up or voltage changes. No battery run at a
+  lowered voltage until this is explained. Next: heavy browsing at 1175 mV (same code, near-normal voltage) to tell a code bug from too little voltage.
 
 ## Backlog
 
