@@ -351,6 +351,9 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   ("Current core mV"), `tools/battery_log.py` prints it. PC test of the real code against a simulated power chip: `tools/core_voltage_test/run.sh` (passes; catches 3 bugs added on purpose).
   **Untested on the device.** First test: test_codec "Checksum folder" on `/codec_test`, boost off, at 1200 / 1150 / 1100 mV (must match), then ~15 min of listening at 1100.
   New: `tools/install_ipod.sh ZIP` does the whole install (merge, verify, tcodec line, unmount); back up first.
+- 2026-12-24: **core voltage works on the iPod down to 1100 mV**: decoded sound bit-identical at 1200 / 1150 / 1100 mV (24 MHz), listening at 1100 fine (`measurements/core_voltage_2026-12-24/`).
+  Next, same firmware: checksum at 1050 and 1000 mV (boost off), listening, then a 40 min Battery Bench test at the chosen voltage (compare with 25.4-25.7 mA at 1200).
+  Known mistake: the Core voltage screen says "Menu: exit", but it's Left. Fix in the next build.
 
 ## Backlog
 
