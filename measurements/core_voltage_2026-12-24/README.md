@@ -33,3 +33,12 @@ It froze at **all three** voltages (1000, 1050, 1100 mV; 1100 had only been trie
 **1175 mV, music + browsing: no freeze** (one session). So the switching code probably isn't the cause: too low a voltage, or too big a jump, is more likely.
 Two of the freezes happened with the backlight off, so using the low voltage only then would not be a fix.
 fsck after the freezes: clean, only the dirty flag.
+
+## Gradual version (`d81d0ae0c4-261224`): froze too. Lower voltage DROPPED
+
+Froze during a song. Per the test instructions the voltage was 1100 mV; the time until the freeze wasn't recorded. Screen (from the owner's photo):
+`Data abort at 03e88ad8 (1)`, `pc:03e88ad8`, `sp:400...` (rest not readable).
+
+`(1)` = the second core. The address is in the AAC decoder, `fft16()`: `stmia r3!, {r6, r7}`, a write to memory. 32 instructions earlier the code read from the very
+same address (`ldm r3, {r8, r9}` at 03e88a58) and nothing in between changes r3. So a valid address stopped working: that looks like a hardware error, not a program bug.
+The same decoder ran 56.3 h at 1.2 V without a crash.

@@ -363,6 +363,10 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
 - 2026-12-24: **gradual voltage version INSTALLED, `d81d0ae0c4-261224`** (`exp/core-voltage`, patch `experiments/0008`, zip `backups/builds/rockbox-corevoltage-gradual-d81d0ae0c4-261224.zip`): 25 mV steps,
   500 us after each, 1 ms more at the end of a raise. The screen counts changes and I2C errors. PC test passes and catches 5 bugs added on purpose. Backup of the previous `.rockbox/`: `rockbox-624a40d55e-261224-corevoltage/` in `backups/`.
   Test: 30 min of music + heavy browsing at 1100 mV. If it freezes, drop the idea (see above).
+- 2026-12-24: **LOWER CORE VOLTAGE DROPPED.** The gradual version froze too at 1100 mV, during a song: "Data abort" on the second core in the AAC decoder's `fft16()`, on a write to an address it had
+  just read successfully, so a hardware error rather than a bug (`measurements/core_voltage_2026-12-24/`). Don't retry; 1150-1175 would save only ~1-3 % (estimate) for some risk.
+  `rockbox/` is back on `exp/24mhz`; `build-test/` still holds the voltage build until the next make. **The iPod still has `d81d0ae0c4-261224`** (1.2 V unless changed in the debug menu):
+  to do when it's connected: `fsck.vfat -n`, back up, install `backups/builds/rockbox-24mhz-3a0b919fb0-261223.zip` with `tools/install_ipod.sh`.
 
 ## Backlog
 
