@@ -345,6 +345,12 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
 - 2026-12-24: **core voltage study: `docs/core-voltage-study-2026-12-24.md`.** The PP5022 family is specified for 1.0-1.2 V with voltage scaling; Rockbox always uses 1.2 V. Worth trying
   at 24 MHz, not below 1.0 V. The code must: raise the voltage before each boost with a busy-waiting I2C write, protect other PCF50605 reads, write 1.2 V before the first boost in
   `apps/main.c`, and keep full voltage while the storage is powered. **Next (owner to decide):** write it as a debug menu option that isn't saved.
+- 2026-12-24: **core voltage experiment INSTALLED, `624a40d55e-261224`**, branch **`exp/core-voltage`** (on top of `exp/24mhz`, patch `experiments/0007`), built in `build-test/`; zip in
+  `backups/builds/`; `.rockbox/` before it: `backups/rockbox-3a0b919fb0-261223-24mhz/`. System -> Debug -> **Core voltage**: 1200..1000 mV in 25 mV steps, Select applies, back to 1200 at
+  every start. 1.2 V is forced when boosted, while the storage is powered, before the first boost, at power-off and reboot. Plugin API 277. Battery Bench logs the voltage in use
+  ("Current core mV"), `tools/battery_log.py` prints it. PC test of the real code against a simulated power chip: `tools/core_voltage_test/run.sh` (passes; catches 3 bugs added on purpose).
+  **Untested on the device.** First test: test_codec "Checksum folder" on `/codec_test`, boost off, at 1200 / 1150 / 1100 mV (must match), then ~15 min of listening at 1100.
+  New: `tools/install_ipod.sh ZIP` does the whole install (merge, verify, tcodec line, unmount); back up first.
 
 ## Backlog
 

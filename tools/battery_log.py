@@ -96,9 +96,10 @@ def current_stats(run, window=None):
     if not names or "Current samples" not in names:
         return None
     n, q, bl = (names.index(c) for c in ("Current samples", "Current ADC sum", "Backlight ms"))
+    cv = names.index("Current core mV") if "Current core mV" in names else None
     rows = [x for x in run["samples"] if len(x["ps"]) == len(names)
             and (not window or window[0] <= x["secs"] / 3600 <= window[1])]
-    tot_n = tot_q = dark_n = dark_q = dark_min = 0
+    tot_n = tot_q = dark_n = dark_q = dark_min = dark_cv = 0
     mwh = mah = hours = 0.0
     for a, b in zip(rows, rows[1:]):
         dn, dq = b["ps"][n] - a["ps"][n], b["ps"][q] - a["ps"][q]
@@ -110,9 +111,12 @@ def current_stats(run, window=None):
         hours, mah, mwh = hours + h, mah + ma * h, mwh + ma * (a["mv"] + b["mv"]) / 2000 * h
         if b["ps"][bl] == a["ps"][bl]:
             dark_n, dark_q, dark_min = dark_n + dn, dark_q + dq, dark_min + 1
+            if cv is not None:
+                dark_cv += b["ps"][cv] - a["ps"][cv]
     if not tot_n or not hours:
         return None
     return {"ma": tot_q / tot_n * MA_PER_RAW, "dark_ma": dark_q / dark_n * MA_PER_RAW if dark_n else None,
+            "core_mv": dark_cv / dark_n if cv is not None and dark_n else None,
             "dark_min": dark_min, "mw": mwh / hours, "mah": mah, "hours": hours, "samples": tot_n}
 
 
@@ -124,6 +128,8 @@ def current_summary(run, window=None):
           f"({c['samples']} readings, not calibrated: +-15 %)")
     if c["dark_ma"] is not None:
         print(f"               {c['dark_ma']:6.2f} mA with the backlight off ({c['dark_min']} min)")
+    if c["core_mv"] is not None:
+        print(f"               core voltage {c['core_mv']:.0f} mV on average, backlight off")
 
 
 def split_stats(run, window=None):

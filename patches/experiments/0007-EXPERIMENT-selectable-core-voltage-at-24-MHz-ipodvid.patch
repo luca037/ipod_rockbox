@@ -1,0 +1,517 @@
+From 624a40d55ea15c35d4d1906f4878f04247ff4b4f Mon Sep 17 00:00:00 2001
+From: luca <lucapiai98@proton.me>
+Date: Thu, 24 Dec 2026 09:22:07 +0100
+Subject: [PATCH] EXPERIMENT: selectable core voltage at 24 MHz (ipodvideo)
+
+Debug menu -> Core voltage: 1200 down to 1000 mV in 25 mV steps, not saved.
+1.2 V is restored before every boost, while the storage is powered, before
+the first boost at boot, at power-off and at reboot. The I2C write works
+under the cpufreq spinlock; reads it cuts into start over. The voltage in
+use is logged with the battery current.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ apps/debug_menu.c                             | 64 +++++++++++++
+ apps/main.c                                   |  7 ++
+ apps/plugin.h                                 |  2 +-
+ firmware/export/config/ipodvideo.h            |  4 +
+ firmware/export/i2c-pp.h                      |  4 +
+ firmware/export/powerstats.h                  |  1 +
+ firmware/powerstats.c                         |  1 +
+ firmware/target/arm/ipod/power-ipod.c         | 11 +++
+ firmware/target/arm/ipod/powermgmt-ipod-pcf.c |  4 +
+ firmware/target/arm/pp/i2c-pp.c               | 55 ++++++++++++
+ firmware/target/arm/pp/system-pp502x.c        | 89 +++++++++++++++++++
+ firmware/target/arm/pp/system-target.h        | 11 +++
+ 12 files changed, 252 insertions(+), 1 deletion(-)
+
+diff --git a/apps/debug_menu.c b/apps/debug_menu.c
+index d308f85b9..d821dc96a 100644
+--- a/apps/debug_menu.c
++++ b/apps/debug_menu.c
+@@ -71,6 +71,10 @@
+ #endif
+ #endif /* CONFIG_PLATFORM & PLATFORM_NATIVE */
+ #include "power.h"
++#ifdef CUSTOM_CORE_VOLTAGE
++#include "pcf5060x.h"
++#include "pcf50605.h"
++#endif
+ 
+ #if ((CONFIG_PLATFORM & PLATFORM_NATIVE) || defined(SAMSUNG_YPR0) || defined(SAMSUNG_YPR1) \
+         || defined(SONY_NWZ_LINUX)) \
+@@ -847,6 +851,63 @@ static bool dbg_cpufreq(void)
+ #ifdef HAVE_POWERSTATS
+ /* Custom build: power statistics (firmware/powerstats.c).
+    Left = exit, hold Select = reset the counters. */
++#ifdef CUSTOM_CORE_VOLTAGE
++/* EXPERIMENT: core voltage at 24 MHz. Not saved: 1.2 V after every start. */
++static bool dbg_core_voltage(void)
++{
++    int mv = core_voltage_get_low();
++    bool done = false;
++
++    lcd_setfont(FONT_SYSFIXED);
++
++    while (!done)
++    {
++        int line = 0;
++        int reg = pcf50605_read(PCF5060X_DCDC1);
++
++        lcd_clear_display();
++        lcd_putsf(0, line++, "Core voltage at 24 MHz");
++        line++;
++        lcd_putsf(0, line++, "Selected: %d mV%s", mv,
++                  mv == core_voltage_get_low() ? "" : "  (not applied)");
++        lcd_putsf(0, line++, "In use:   %d mV", core_voltage_get_low());
++        line++;
++        lcd_putsf(0, line++, "Right now: %d mV, CPU %ld MHz",
++                  core_voltage_now(), FREQ / 1000000);
++        lcd_putsf(0, line++, "Power chip says: %02x = %d mV", reg,
++                  900 + (reg & 0x1f) * 25);
++        line++;
++        lcd_putsf(0, line++, "Wheel: change   Select: apply");
++        lcd_putsf(0, line++, "Menu: exit");
++        line++;
++        lcd_putsf(0, line++, "1200 mV is normal. It is always");
++        lcd_putsf(0, line++, "used at 80 MHz and while the");
++        lcd_putsf(0, line++, "storage is on, and after a restart.");
++        lcd_update();
++
++        switch (get_action(CONTEXT_STD, HZ / 2))
++        {
++            case ACTION_STD_NEXT:
++            case ACTION_STD_NEXTREPEAT:
++                mv = MAX(mv - CORE_MV_STEP, CORE_MV_MIN);
++                break;
++            case ACTION_STD_PREV:
++            case ACTION_STD_PREVREPEAT:
++                mv = MIN(mv + CORE_MV_STEP, CORE_MV_FULL);
++                break;
++            case ACTION_STD_OK:
++                core_voltage_set_low(mv);
++                break;
++            case ACTION_STD_CANCEL:
++                done = true;
++                break;
++        }
++    }
++    lcd_setfont(FONT_UI);
++    return false;
++}
++#endif /* CUSTOM_CORE_VOLTAGE */
++
+ static bool dbg_powerstats(void)
+ {
+     struct powerstats st;
+@@ -2809,6 +2870,9 @@ static const struct {
+ #endif
+ #ifdef HAVE_POWERSTATS
+         { "Power stats", dbg_powerstats },
++#ifdef CUSTOM_CORE_VOLTAGE
++        { "Core voltage", dbg_core_voltage },
++#endif
+ #endif
+ #if CONFIG_CPU == IMX31L
+         { "DVFS/DPTC", __dbg_dvfs_dptc },
+diff --git a/apps/main.c b/apps/main.c
+index 9a50fd56c..fda519c3a 100644
+--- a/apps/main.c
++++ b/apps/main.c
+@@ -498,11 +498,18 @@ static void init(void)
+     set_cpu_frequency(CPUFREQ_NORMAL);
+ #ifdef CPU_COLDFIRE
+     coldfire_set_pllcr_audio_bits(DEFAULT_PLLCR_AUDIO_BITS);
++#endif
++#ifdef CUSTOM_CORE_VOLTAGE
++    /* full core voltage before the first boost */
++    i2c_init();
++    core_voltage_init();
+ #endif
+     cpu_boost(true);
+ #endif
+ 
++#ifndef CUSTOM_CORE_VOLTAGE
+     i2c_init();
++#endif
+ 
+     power_init();
+ 
+diff --git a/apps/plugin.h b/apps/plugin.h
+index e875856d7..baeee3317 100644
+--- a/apps/plugin.h
++++ b/apps/plugin.h
+@@ -177,7 +177,7 @@ int plugin_open(const char *plugin, const char *parameter);
+  * when this happens please take the opportunity to sort in
+  * any new functions "waiting" at the end of the list.
+  */
+-#define PLUGIN_API_VERSION 276
++#define PLUGIN_API_VERSION 277
+ 
+ /* 239 Marks the removal of ARCHOS HWCODEC and CHARCELL */
+ 
+diff --git a/firmware/export/config/ipodvideo.h b/firmware/export/config/ipodvideo.h
+index 7ee6fea53..dbf583afb 100644
+--- a/firmware/export/config/ipodvideo.h
++++ b/firmware/export/config/ipodvideo.h
+@@ -228,6 +228,10 @@
+  * PLL switched off, instead of 30 MHz from the PLL. AAC only keeps up because
+  * its filter bank runs on the second core. */
+ #define CUSTOM_NORMAL_24MHZ
++
++/* Custom, EXPERIMENT: a lower core voltage at 24 MHz, chosen in the debug menu
++ * and never saved. See core_voltage_*() in system-pp502x.c. */
++#define CUSTOM_CORE_VOLTAGE
+ #endif
+ 
+ /* Custom build: this iPod's hold switch is broken (always reads unlocked).
+diff --git a/firmware/export/i2c-pp.h b/firmware/export/i2c-pp.h
+index f126fa812..4389705d1 100644
+--- a/firmware/export/i2c-pp.h
++++ b/firmware/export/i2c-pp.h
+@@ -46,4 +46,8 @@ int pp_i2c_send(unsigned int addr, int data0, int data1);
+ int i2c_readbytes(unsigned int dev_addr, int addr, int len, unsigned char *data);
+ int i2c_sendbytes(unsigned int dev_addr, int len, const unsigned char *data);
+ 
++#ifdef CUSTOM_CORE_VOLTAGE
++bool pp_i2c_send_now(unsigned int addr, int data0, int data1);
++#endif
++
+ #endif
+diff --git a/firmware/export/powerstats.h b/firmware/export/powerstats.h
+index 91f1ec64d..252e0d804 100644
+--- a/firmware/export/powerstats.h
++++ b/firmware/export/powerstats.h
+@@ -59,6 +59,7 @@ enum powerstats_counter
+     PC_CURRENT_IDLE_SUM,     /* sum of these */
+     PC_CURRENT_SUM2,         /* sum of the 2nd readings, all */
+     PC_CURRENT_IDLE_SUM2,    /* sum of the 2nd readings, right after a sleep */
++    PC_CURRENT_CORE_MV,      /* core voltage at each reading, summed, in mV */
+     PC_NUM_COUNTERS
+ };
+ 
+diff --git a/firmware/powerstats.c b/firmware/powerstats.c
+index df638a65e..3841f9ecf 100644
+--- a/firmware/powerstats.c
++++ b/firmware/powerstats.c
+@@ -152,6 +152,7 @@ const char *powerstats_counter_name(enum powerstats_counter c)
+         [PC_CURRENT_IDLE_SUM]     = "Current idle sum",
+         [PC_CURRENT_SUM2]         = "Current 2nd sum",
+         [PC_CURRENT_IDLE_SUM2]    = "Current idle 2nd",
++        [PC_CURRENT_CORE_MV]      = "Current core mV",
+     };
+     return names[c];
+ }
+diff --git a/firmware/target/arm/ipod/power-ipod.c b/firmware/target/arm/ipod/power-ipod.c
+index 0a3008e53..b6786802a 100644
+--- a/firmware/target/arm/ipod/power-ipod.c
++++ b/firmware/target/arm/ipod/power-ipod.c
+@@ -97,6 +97,10 @@ bool charging_state(void) {
+ 
+ void ide_power_enable(bool on)
+ {
++#ifdef CUSTOM_CORE_VOLTAGE
++    if (on)
++        core_voltage_hold(true);
++#endif
+ #ifdef HAVE_POWERSTATS
+     static bool ps_powered = false;
+     if (on && !ps_powered)
+@@ -150,6 +154,10 @@ void ide_power_enable(bool on)
+ #else /* Nano */
+     (void)on;  /* Do nothing. */
+ #endif
++#ifdef CUSTOM_CORE_VOLTAGE
++    if (!on)
++        core_voltage_hold(false);
++#endif
+ }
+ 
+ bool ide_powered(void)
+@@ -192,6 +200,9 @@ void power_off(void)
+     memset((void*)0x4000c000, 0, 0x14000);
+ #elif CONFIG_CPU == PP5020
+     memset((void*)0x4000c000, 0, 0xc000);
++#endif
++#ifdef CUSTOM_CORE_VOLTAGE
++    core_voltage_set_low(CORE_MV_FULL);
+ #endif
+     pcf50605_standby_mode();
+ #endif
+diff --git a/firmware/target/arm/ipod/powermgmt-ipod-pcf.c b/firmware/target/arm/ipod/powermgmt-ipod-pcf.c
+index 0ce7c012a..1213506a6 100644
+--- a/firmware/target/arm/ipod/powermgmt-ipod-pcf.c
++++ b/firmware/target/arm/ipod/powermgmt-ipod-pcf.c
+@@ -21,6 +21,7 @@
+  ****************************************************************************/
+ 
+ #include "config.h"
++#include "system.h"
+ #include "adc.h"
+ #include "powermgmt.h"
+ #include "pcf5060x.h"
+@@ -157,6 +158,9 @@ void powerstats_sample_current(void)
+     POWERSTATS_ADD(PC_CURRENT_SUM, raw);
+     POWERSTATS_ADD(PC_CURRENT_SUM2, raw2);
+     POWERSTATS_ADD(PC_CURRENT_SAMPLES, 1);
++#ifdef CUSTOM_CORE_VOLTAGE
++    POWERSTATS_ADD(PC_CURRENT_CORE_MV, core_voltage_now());
++#endif
+     if (idle)
+     {
+         POWERSTATS_ADD(PC_CURRENT_IDLE_SUM, raw);
+diff --git a/firmware/target/arm/pp/i2c-pp.c b/firmware/target/arm/pp/i2c-pp.c
+index 192af0e30..463b62edb 100644
+--- a/firmware/target/arm/pp/i2c-pp.c
++++ b/firmware/target/arm/pp/i2c-pp.c
+@@ -53,6 +53,18 @@ static struct mutex i2c_mtx SHAREDBSS_ATTR;
+ 
+ #define POLL_TIMEOUT (HZ)
+ 
++#ifdef CUSTOM_CORE_VOLTAGE
++/* pp_i2c_send_now() can cut into another thread's read, between its steps: it
++ * overwrites the data registers and moves the register pointer of the chip.
++ * Reads compare this counter before and after, and start over if it changed. */
++static volatile unsigned int send_now_count SHAREDBSS_ATTR;
++#define READ_BEGIN()  unsigned int _sn; do { _sn = send_now_count
++#define READ_END(ok)  } while ((ok) && _sn != send_now_count)
++#else
++#define READ_BEGIN()  do {
++#define READ_END(ok)  } while (0)
++#endif
++
+ static int pp_i2c_wait_not_busy(void)
+ {
+     unsigned long timeout;
+@@ -175,12 +187,16 @@ int i2c_readbytes(unsigned int dev_addr, int addr, int len, unsigned char *data)
+ {
+     int i, n;
+ 
++    const int total = len;
++
+     mutex_lock(&i2c_mtx);
+ 
++    READ_BEGIN();
+     if (addr >= 0)
+         pp_i2c_send_byte(dev_addr, addr);
+ 
+     i = 0;
++    len = total;
+     while (len > 0)
+     {
+         n = (len < 4) ? len : 4;
+@@ -191,6 +207,7 @@ int i2c_readbytes(unsigned int dev_addr, int addr, int len, unsigned char *data)
+         len -= n;
+         i   += n;
+     }
++    READ_END(addr >= 0);
+ 
+     mutex_unlock(&i2c_mtx);
+ 
+@@ -202,8 +219,10 @@ int i2c_readbyte(unsigned int dev_addr, int addr)
+     unsigned char data;
+ 
+     mutex_lock(&i2c_mtx);
++    READ_BEGIN();
+     pp_i2c_send_byte(dev_addr, addr);
+     pp_i2c_read_bytes(dev_addr, 1, &data);
++    READ_END(true);
+     mutex_unlock(&i2c_mtx);
+ 
+     return (int)data;
+@@ -247,6 +266,42 @@ int pp_i2c_send(unsigned int addr, int data0, int data1)
+     return retval;
+ }
+ 
++#ifdef CUSTOM_CORE_VOLTAGE
++/* Wait without yielding. A transfer takes well under 1 ms. */
++static bool wait_not_busy_now(void)
++{
++    unsigned long stop = USEC_TIMER + 5000;
++    while (I2C_STATUS & I2C_BUSY)
++        if (!TIME_BEFORE(USEC_TIMER, stop))
++            return false;
++    return true;
++}
++
++/* Write a chip register at once, without mutex or yield, for places that can't
++ * switch threads (set_cpu_frequency() holds a spinlock). Main core only. Returns
++ * when the bytes are out. */
++bool pp_i2c_send_now(unsigned int addr, int data0, int data1)
++{
++    bool ok = false;
++    int oldlevel = disable_irq_save();
++
++    if (wait_not_busy_now())
++    {
++        send_now_count++;
++        I2C_ADDR = (addr << 17) >> 16;
++        I2C_CTRL &= ~0x20;
++        I2C_DATA(0) = data0;
++        I2C_DATA(1) = data1;
++        I2C_CTRL = (I2C_CTRL & ~0x6) | ((2-1) << 1);
++        I2C_CTRL |= I2C_SEND;
++        ok = wait_not_busy_now();
++    }
++
++    restore_irq(oldlevel);
++    return ok;
++}
++#endif /* CUSTOM_CORE_VOLTAGE */
++
+ void i2c_init(void)
+ {
+     /* From ipodlinux */
+diff --git a/firmware/target/arm/pp/system-pp502x.c b/firmware/target/arm/pp/system-pp502x.c
+index e87b995c7..7c99476f4 100644
+--- a/firmware/target/arm/pp/system-pp502x.c
++++ b/firmware/target/arm/pp/system-pp502x.c
+@@ -29,6 +29,9 @@
+ #endif
+ #include "button-target.h"
+ #include "usb_drv.h"
++#ifdef CUSTOM_CORE_VOLTAGE
++#include "pcf5060x.h"
++#endif
+ 
+ /* Bit 0 - 20: Cached Address */
+ #define CACHE_ADDRESS_MASK ((1<<21)-1)
+@@ -356,6 +359,79 @@ void set_cpu_frequency__unlock(void)
+ }
+ #endif /* NUM_CORES > 1 */
+ 
++#ifdef CUSTOM_CORE_VOLTAGE
++/* EXPERIMENT: core voltage (PCF50605 DCDC1). 1.2 V whenever the CPU is boosted
++ * or the storage is powered, otherwise the voltage chosen in the debug menu,
++ * which is 1.2 V after every start. Everything here runs on the main core and
++ * under the cpufreq lock, so it must not yield. */
++#define CORE_SETTLE_US 1000 /* generous: only ~1-2 raises per minute */
++
++static int  cv_low  = CORE_MV_FULL;  /* wanted at 24 MHz */
++static int  cv_now  = CORE_MV_FULL;  /* last written */
++static bool cv_hold = true;          /* the storage is on at boot */
++
++static void core_voltage_write(int mv)
++{
++    /* 0xe0 = on in all states, 0.9 V + n * 25 mV; 0xec = 1.2 V */
++    int val = 0xe0 | ((mv - 900) / 25);
++    bool up = mv > cv_now;
++
++    for (int tries = 0; tries < 3; tries++)
++    {
++        if (pp_i2c_send_now(0x8, PCF5060X_DCDC1, val))
++        {
++            cv_now = mv;
++            break;
++        }
++    }
++
++    if (up)
++        udelay(CORE_SETTLE_US);
++}
++
++/* Bring the voltage to what this CPU speed needs. Call before speeding up and
++ * after slowing down. */
++static void core_voltage_update(long frequency)
++{
++    int mv = (cv_hold || frequency == CPUFREQ_MAX) ? CORE_MV_FULL : cv_low;
++    if (mv != cv_now)
++        core_voltage_write(mv);
++}
++
++void core_voltage_init(void)
++{
++    /* The power chip may have kept a low voltage over a reset */
++    core_voltage_write(CORE_MV_FULL);
++    udelay(CORE_SETTLE_US);
++}
++
++void core_voltage_set_low(int mv)
++{
++    set_cpu_frequency__lock();
++    cv_low = MIN(MAX(mv, CORE_MV_MIN), CORE_MV_FULL);
++    core_voltage_update(cpu_frequency);
++    set_cpu_frequency__unlock();
++}
++
++int core_voltage_get_low(void)
++{
++    return cv_low;
++}
++
++int core_voltage_now(void)
++{
++    return cv_now;
++}
++
++void core_voltage_hold(bool on)
++{
++    set_cpu_frequency__lock();
++    cv_hold = on;
++    core_voltage_update(cpu_frequency);
++    set_cpu_frequency__unlock();
++}
++#endif /* CUSTOM_CORE_VOLTAGE */
++
+ void set_cpu_frequency(long frequency) ICODE_ATTR;
+ void set_cpu_frequency(long frequency)
+ #else
+@@ -365,6 +441,10 @@ static void pp_set_cpu_frequency(long frequency)
+ #ifdef HAVE_POWERSTATS
+     if (frequency == CPUFREQ_MAX && cpu_frequency != CPUFREQ_MAX)
+         POWERSTATS_ADD(PC_BOOSTS, 1);
++#endif
++#ifdef CUSTOM_CORE_VOLTAGE
++    if (frequency == CPUFREQ_MAX)
++        core_voltage_update(frequency);
+ #endif
+     switch (frequency)
+     {
+@@ -472,6 +552,10 @@ static void pp_set_cpu_frequency(long frequency)
+         DEV_INIT2    &= ~INIT_PLL;   /* disable PLL power */
+         break;
+     }
++#ifdef CUSTOM_CORE_VOLTAGE
++    if (frequency != CPUFREQ_MAX)
++        core_voltage_update(frequency);
++#endif
+     POWERSTATS_SET(PS_CPU_BOOST, cpu_frequency == CPUFREQ_MAX);
+     POWERSTATS_SET(PS_CPU_LOW, cpu_frequency == CPUFREQ_DEFAULT);
+ }
+@@ -637,6 +721,11 @@ void system_prepare_fw_start(void)
+ 
+ void ICODE_ATTR system_reboot(void)
+ {
++#ifdef CUSTOM_CORE_VOLTAGE
++    /* no lock here: this must also work after a crash */
++    if (cv_now != CORE_MV_FULL)
++        core_voltage_write(CORE_MV_FULL);
++#endif
+     disable_interrupt(IRQ_FIQ_STATUS);
+     CPU_INT_DIS = -1;
+     COP_INT_DIS = -1;
+diff --git a/firmware/target/arm/pp/system-target.h b/firmware/target/arm/pp/system-target.h
+index 945b5bb75..e296eae15 100644
+--- a/firmware/target/arm/pp/system-target.h
++++ b/firmware/target/arm/pp/system-target.h
+@@ -57,6 +57,17 @@ bool usb_plugged(void);
+ void firewire_insert_int(void);
+ void usb_insert_int(void);
+ 
++#ifdef CUSTOM_CORE_VOLTAGE
++#define CORE_MV_FULL 1200
++#define CORE_MV_MIN  1000   /* the lowest the PP5022 was specified for */
++#define CORE_MV_STEP 25
++void core_voltage_init(void);        /* 1.2 V, before the first boost */
++void core_voltage_set_low(int mv);   /* voltage to use at 24 MHz */
++int  core_voltage_get_low(void);
++int  core_voltage_now(void);         /* what was last written, in mV */
++void core_voltage_hold(bool on);     /* storage powered: keep 1.2 V */
++#endif
++
+ static inline void udelay(unsigned usecs)
+ {
+     unsigned stop = USEC_TIMER + usecs;
+-- 
+2.56.1
+
