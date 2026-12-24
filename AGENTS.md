@@ -367,6 +367,8 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   just read successfully, so a hardware error rather than a bug (`measurements/core_voltage_2026-12-24/`). Don't retry; 1150-1175 would save only ~1-3 % (estimate) for some risk.
   `rockbox/` is back on `exp/24mhz`; `build-test/` still holds the voltage build until the next make. **The iPod still has `d81d0ae0c4-261224`** (1.2 V unless changed in the debug menu):
   to do when it's connected: `fsck.vfat -n`, back up, install `backups/builds/rockbox-24mhz-3a0b919fb0-261223.zip` with `tools/install_ipod.sh`.
+- 2026-12-24: **iPod is back on the normal 24 MHz firmware, `3a0b919fb0-261223`** (verified, config unchanged, tcodec line there; `fsck.vfat -n` clean before it, except the dirty flag).
+  Backup of the last voltage build: `backups/rockbox-d81d0ae0c4-261224-corevoltage-gradual/`. This is the build to keep unless something better comes up.
 
 ## Backlog
 
