@@ -1,0 +1,165 @@
+From d81d0ae0c4cbf02d91d3bd0b1db2e649cd6634d6 Mon Sep 17 00:00:00 2001
+From: luca <lucapiai98@proton.me>
+Date: Thu, 24 Dec 2026 11:24:04 +0100
+Subject: [PATCH] EXPERIMENT: change the core voltage in 25 mV steps
+
+The iPod froze at 1000, 1050 and 1100 mV but not at 1175. In case the single
+big jump is the cause, ramp in 25 mV steps with 500 us after each one. The
+debug screen counts changes and I2C errors, and Menu now exits it too.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ apps/debug_menu.c                      |  8 ++++--
+ firmware/target/arm/pp/system-pp502x.c | 40 +++++++++++++++++++++-----
+ firmware/target/arm/pp/system-target.h |  1 +
+ 3 files changed, 40 insertions(+), 9 deletions(-)
+
+diff --git a/apps/debug_menu.c b/apps/debug_menu.c
+index d821dc96a..98d767ae7 100644
+--- a/apps/debug_menu.c
++++ b/apps/debug_menu.c
+@@ -864,9 +864,11 @@ static bool dbg_core_voltage(void)
+     {
+         int line = 0;
+         int reg = pcf50605_read(PCF5060X_DCDC1);
++        unsigned int changes, errors;
++        core_voltage_stats(&changes, &errors);
+ 
+         lcd_clear_display();
+-        lcd_putsf(0, line++, "Core voltage at 24 MHz");
++        lcd_putsf(0, line++, "Core voltage at 24 MHz (gradual)");
+         line++;
+         lcd_putsf(0, line++, "Selected: %d mV%s", mv,
+                   mv == core_voltage_get_low() ? "" : "  (not applied)");
+@@ -876,9 +878,10 @@ static bool dbg_core_voltage(void)
+                   core_voltage_now(), FREQ / 1000000);
+         lcd_putsf(0, line++, "Power chip says: %02x = %d mV", reg,
+                   900 + (reg & 0x1f) * 25);
++        lcd_putsf(0, line++, "Changes: %u  Errors: %u", changes, errors);
+         line++;
+         lcd_putsf(0, line++, "Wheel: change   Select: apply");
+-        lcd_putsf(0, line++, "Menu: exit");
++        lcd_putsf(0, line++, "Left or Menu: exit");
+         line++;
+         lcd_putsf(0, line++, "1200 mV is normal. It is always");
+         lcd_putsf(0, line++, "used at 80 MHz and while the");
+@@ -898,6 +901,7 @@ static bool dbg_core_voltage(void)
+             case ACTION_STD_OK:
+                 core_voltage_set_low(mv);
+                 break;
++            case ACTION_STD_MENU:
+             case ACTION_STD_CANCEL:
+                 done = true;
+                 break;
+diff --git a/firmware/target/arm/pp/system-pp502x.c b/firmware/target/arm/pp/system-pp502x.c
+index 7c99476f4..d24644947 100644
+--- a/firmware/target/arm/pp/system-pp502x.c
++++ b/firmware/target/arm/pp/system-pp502x.c
+@@ -364,29 +364,48 @@ void set_cpu_frequency__unlock(void)
+  * or the storage is powered, otherwise the voltage chosen in the debug menu,
+  * which is 1.2 V after every start. Everything here runs on the main core and
+  * under the cpufreq lock, so it must not yield. */
+-#define CORE_SETTLE_US 1000 /* generous: only ~1-2 raises per minute */
++#define CORE_STEP_US   500  /* wait after each 25 mV step */
++#define CORE_SETTLE_US 1000 /* extra wait after the last step up */
+ 
+ static int  cv_low  = CORE_MV_FULL;  /* wanted at 24 MHz */
+ static int  cv_now  = CORE_MV_FULL;  /* last written */
+ static bool cv_hold = true;          /* the storage is on at boot */
++static unsigned int cv_changes;      /* completed changes since the start */
++static unsigned int cv_errors;       /* failed I2C writes since the start */
+ 
+-static void core_voltage_write(int mv)
++static bool core_voltage_write(int mv)
+ {
+     /* 0xe0 = on in all states, 0.9 V + n * 25 mV; 0xec = 1.2 V */
+     int val = 0xe0 | ((mv - 900) / 25);
+-    bool up = mv > cv_now;
+ 
+-    for (int tries = 0; tries < 3; tries++)
++    for (int tries = 0; tries < 10; tries++)
+     {
+         if (pp_i2c_send_now(0x8, PCF5060X_DCDC1, val))
+         {
+             cv_now = mv;
+-            break;
++            return true;
+         }
++        cv_errors++;
++    }
++    return false;
++}
++
++/* Go to a voltage in small steps: one big jump could make the supply dip or
++ * overshoot. 1.0 -> 1.2 V takes about 5 ms + the I2C transfers. */
++static void core_voltage_ramp(int mv)
++{
++    bool up = mv > cv_now;
++
++    while (cv_now != mv)
++    {
++        if (!core_voltage_write(cv_now + (up ? CORE_MV_STEP : -CORE_MV_STEP)))
++            break;
++        udelay(CORE_STEP_US);
+     }
+ 
+     if (up)
+         udelay(CORE_SETTLE_US);
++    cv_changes++;
+ }
+ 
+ /* Bring the voltage to what this CPU speed needs. Call before speeding up and
+@@ -395,7 +414,7 @@ static void core_voltage_update(long frequency)
+ {
+     int mv = (cv_hold || frequency == CPUFREQ_MAX) ? CORE_MV_FULL : cv_low;
+     if (mv != cv_now)
+-        core_voltage_write(mv);
++        core_voltage_ramp(mv);
+ }
+ 
+ void core_voltage_init(void)
+@@ -408,6 +427,7 @@ void core_voltage_init(void)
+ void core_voltage_set_low(int mv)
+ {
+     set_cpu_frequency__lock();
++    mv -= mv % CORE_MV_STEP; /* the ramp needs whole steps */
+     cv_low = MIN(MAX(mv, CORE_MV_MIN), CORE_MV_FULL);
+     core_voltage_update(cpu_frequency);
+     set_cpu_frequency__unlock();
+@@ -423,6 +443,12 @@ int core_voltage_now(void)
+     return cv_now;
+ }
+ 
++void core_voltage_stats(unsigned int *changes, unsigned int *errors)
++{
++    *changes = cv_changes;
++    *errors = cv_errors;
++}
++
+ void core_voltage_hold(bool on)
+ {
+     set_cpu_frequency__lock();
+@@ -724,7 +750,7 @@ void ICODE_ATTR system_reboot(void)
+ #ifdef CUSTOM_CORE_VOLTAGE
+     /* no lock here: this must also work after a crash */
+     if (cv_now != CORE_MV_FULL)
+-        core_voltage_write(CORE_MV_FULL);
++        core_voltage_ramp(CORE_MV_FULL);
+ #endif
+     disable_interrupt(IRQ_FIQ_STATUS);
+     CPU_INT_DIS = -1;
+diff --git a/firmware/target/arm/pp/system-target.h b/firmware/target/arm/pp/system-target.h
+index e296eae15..619c95cd6 100644
+--- a/firmware/target/arm/pp/system-target.h
++++ b/firmware/target/arm/pp/system-target.h
+@@ -65,6 +65,7 @@ void core_voltage_init(void);        /* 1.2 V, before the first boost */
+ void core_voltage_set_low(int mv);   /* voltage to use at 24 MHz */
+ int  core_voltage_get_low(void);
+ int  core_voltage_now(void);         /* what was last written, in mV */
++void core_voltage_stats(unsigned int *changes, unsigned int *errors);
+ void core_voltage_hold(bool on);     /* storage powered: keep 1.2 V */
+ #endif
+ 
+-- 
+2.56.1
+

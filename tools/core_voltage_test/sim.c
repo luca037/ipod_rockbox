@@ -21,7 +21,7 @@ struct mutex { int locked; };
 static unsigned char ctrl, addr_reg, data_reg[4], chip[256], ptr;
 static int busy; static bool dead; static unsigned long now_us; static long current_tick;
 static long cpu_frequency = CPUFREQ_NORMAL; static bool storage_on = true, irq_off, spin;
-static unsigned long raised_at; static int writes, cut_ins; static bool in_yield, allow_cut;
+static unsigned long raised_at, written_at; static bool jump_ok; static int writes, cut_ins; static bool in_yield, allow_cut;
 static void check_state(void);
 #define USEC_TIMER (now_us += 3)
 #define I2C_SEND 0x80
@@ -43,6 +43,9 @@ static void transfer(void)
                 CHECK((data_reg[i] & 0xe0) == 0xe0);
                 chip[ptr] = data_reg[i]; writes++;
                 CHECK(chip_mv() >= CORE_MV_MIN && chip_mv() <= CORE_MV_FULL);
+                CHECK(jump_ok || abs(chip_mv() - old) == CORE_MV_STEP);      /* small steps only */
+                CHECK(jump_ok || !written_at || now_us - written_at >= 500); /* with a wait in between */
+                written_at = now_us;
                 if (chip_mv() > old) raised_at = now_us;
                 ptr++;
             } else chip[ptr++] = data_reg[i];
@@ -91,7 +94,7 @@ static void random_action(void)
     case 0: case 1: set_freq(cpu_frequency == CPUFREQ_MAX ? CPUFREQ_NORMAL : CPUFREQ_MAX); break;
     case 2: if (storage_on) { storage_on = false; core_voltage_hold(false); }
             else { core_voltage_hold(true); storage_on = true; CHECK(chip_mv() == CORE_MV_FULL); } break;
-    case 3: core_voltage_set_low(900 + rand() % 20 * 25); break;   /* also out of range */
+    case 3: core_voltage_set_low(900 + rand() % 500); break;   /* also out of range */
     case 4: break;
     }
     check_state();
@@ -109,7 +112,7 @@ int main(void)
     srand(1);
     for (int i = 0; i < 256; i++) chip[i] = i ^ 0x5a;
     /* a reset that left the chip at 1.0 V: init must repair it before the first boost */
-    chip[PCF5060X_DCDC1] = 0xe4; core_voltage_init(); check_state(); set_freq(CPUFREQ_MAX); set_freq(CPUFREQ_NORMAL);
+    chip[PCF5060X_DCDC1] = 0xe4; jump_ok = true; core_voltage_init(); jump_ok = false; check_state(); set_freq(CPUFREQ_MAX); set_freq(CPUFREQ_NORMAL);
     allow_cut = true;
     int reads = 0;
     for (int n = 0; n < 300000; n++) {
@@ -123,7 +126,8 @@ int main(void)
     }
     for (int i = 0; i < 256; i++) if (i != 0x2f && i != PCF5060X_DCDC1) CHECK(chip[i] == (i ^ 0x5a));
     /* a stuck bus must not hang us */
-    allow_cut = false; dead = true; CHECK(!pp_i2c_send_now(0x8, PCF5060X_DCDC1, 0xec)); 
+    allow_cut = false; set_freq(CPUFREQ_NORMAL); core_voltage_set_low(1000); if (storage_on) core_voltage_hold(false);
+    CHECK(chip_mv() == 1000); dead = true; core_voltage_set_low(1200); CHECK(core_voltage_now() == 1000);
     printf("OK: %d reads correct, %d voltage writes, %d of them in the middle of a read\n", reads, writes, cut_ins);
     return 0;
 }
