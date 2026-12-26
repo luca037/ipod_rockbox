@@ -372,6 +372,9 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
 - 2026-12-24: **"time left" corrected and INSTALLED, `f2998852a9-261224`** (`exp/24mhz`, patch `experiments/0009`, zip in `backups/builds/`; built in `build-test/`): `CURRENT_NORMAL` 59 -> 52, fitted to
   the 56.3 h log (mean error 0.5 h instead of 3.2 h; shows ~56 h at 100 %). It's not the real current (~25 mA): it only works with `battery capacity: 2900`, which must stay. `custom` keeps 59
   (right for 30 MHz). Only that value differs from `3a0b919fb0`. Backup before it: `backups/rockbox-3a0b919fb0-261223-24mhz-2/`. Patch 0009 applies after 0006 + 0009/0010 of `patches/`, without 0007/0008.
+- 2026-12-26: **owner declared `f2998852a9-261224` the final version.** README.md rewritten as a simple presentation of the result; its figures (light + dark SVG in `docs/media/`) are drawn from the
+  logs by `tools/readme_figures.py`: rerun it after changing them. Checked: v4.0-final + patches 0001-0008, experiments 0002/0005/0006, 0009, 0010, experiments 0009 = exactly `exp/24mhz`.
+  The video, its preview and the public page still show 51.2 h / `1deff32ec1`: to be remade in `~/Documents/ipod_exploded` if the owner wants.
 
 ## Backlog
 
