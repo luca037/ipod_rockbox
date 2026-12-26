@@ -116,3 +116,10 @@ disabled.
 - [`AGENTS.md`](AGENTS.md): the complete project diary
 
 The figures are drawn from the logs by [`tools/readme_figures.py`](tools/readme_figures.py).
+
+## License
+
+The patches, tools, measurements and notes are free software under the [GNU GPL](LICENSE), version 2 or (at your option) any later version, the same
+license as Rockbox. They come without any warranty: you install them at your own risk.
+
+The white theme is based on [PodOne](http://caudec.net/rockbox/) by Guillaume Cocatre-Zilgien and keeps its license, CC-BY-SA.

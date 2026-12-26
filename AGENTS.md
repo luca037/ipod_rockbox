@@ -375,6 +375,8 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
 - 2026-12-26: **owner declared `f2998852a9-261224` the final version.** README.md rewritten as a simple presentation of the result; its figures (light + dark SVG in `docs/media/`) are drawn from the
   logs by `tools/readme_figures.py`: rerun it after changing them. Checked: v4.0-final + patches 0001-0008, experiments 0002/0005/0006, 0009, 0010, experiments 0009 = exactly `exp/24mhz`.
   The public page, the video and its preview were updated to this build the same day (56.3 h, 24 MHz, +14 %).
+- 2026-12-26: repo made public, `LICENSE` added: GPL v2 or later (like Rockbox) for patches, tools, measurements and notes; PodOneWhite stays CC-BY-SA. The exploded view (`site/`, video) isn't
+  covered by the README's license note: the owner hasn't chosen one for it.
 
 ## Backlog
 
