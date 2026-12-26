@@ -52,7 +52,7 @@ ipod_rockbox/            outer git repo (branch main)
 ```
 
 Workflow for source changes: commit in `rockbox/` on `custom`, then export the patches to `patches/`
-and commit them in the outer repo, then `git push` (remote `origin` = private GitHub repo
+and commit them in the outer repo, then `git push` (remote `origin` = GitHub repo, public since 2026-12-26:
 `luca037/ipod_rockbox`, created 2026-12-14). `rockbox/` itself is not on GitHub: the patches are the
 source of truth. Option for later: fork Rockbox and make `rockbox/` a submodule.
 
@@ -286,7 +286,7 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
 - 2026-12-21: README.md added, with a video of the iPod's exploded view (`docs/media/`). It's made by a separate local project,
   `~/Documents/ipod_exploded` (see its AGENT.md): `node tools/video/record.mjs` there, then compress to < 10 MB. Last made on
   2026-12-26, for the final build.
-- 2026-12-21: the exploded view itself is public at **https://luca037.github.io/ipod_rockbox/** (GitHub Pages; this repo stays private, only `site/` is
+- 2026-12-21: the exploded view itself is public at **https://luca037.github.io/ipod_rockbox/** (GitHub Pages; this repo was private until 2026-12-26; only `site/` is
   published, by `.github/workflows/pages.yml` on every push that changes it). Don't edit `site/` by hand: change `~/Documents/ipod_exploded`,
   then `python3 tools/site/build.py ~/Documents/ipod_rockbox/site` there. Phones get the real page since 2026-12-22 (tested by the owner on an iPhone: no crashes); if it crashes, the reload shows `phone.html` with the video.
   Since 2026-12-22 the iPod is drawn with WebGL (`gl.js`), because the HTML layers were slow in Safari; `?dom=1` shows the old drawing.
