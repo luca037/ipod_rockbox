@@ -2,17 +2,17 @@
    The page calls ipodPress(button), ipodHold(button) and ipodTurn(steps); drawScreen() redraws.
    Menu names follow Rockbox 4.0's real menus; the songs are made up. */
 const TRACKS = [
-  { t: 'Thirty Megahertz', a: 'The Boosters', al: 'Custom Build', len: 218, c: ['#ff8a3d', '#c2347a', '#3b2a8f'] },
+  { t: '24 Megahertz', a: 'The Boosters', al: 'Custom Build', len: 218, c: ['#ff8a3d', '#c2347a', '#3b2a8f'] },
   { t: 'Race to Idle (Rejected)', a: 'The Boosters', al: 'Custom Build', len: 184, c: ['#ff8a3d', '#c2347a', '#3b2a8f'] },
   { t: 'Wait State', a: 'The Boosters', al: 'Custom Build', len: 203, c: ['#ff8a3d', '#c2347a', '#3b2a8f'] },
-  { t: 'Fifty-One Hours', a: 'Low Battery Blues', al: 'PCF50605', len: 251, c: ['#7ee2a8', '#1f8a7a', '#12324a'] },
+  { t: 'Fifty-Six Hours', a: 'Low Battery Blues', al: 'PCF50605', len: 251, c: ['#7ee2a8', '#1f8a7a', '#12324a'] },
   { t: 'Trickle Charge', a: 'Low Battery Blues', al: 'PCF50605', len: 229, c: ['#7ee2a8', '#1f8a7a', '#12324a'] },
   { t: 'Reseat the Cable', a: 'DD10 & DD11', al: 'Bit Flips', len: 196, c: ['#9fd0ff', '#3a66d6', '#241a52'] },
   { t: 'Zero Differences', a: 'DD10 & DD11', al: 'Bit Flips', len: 242, c: ['#9fd0ff', '#3a66d6', '#241a52'] },
   { t: 'Hold Switch Lament', a: 'Software Lock', al: 'Always Unlocked', len: 175, c: ['#ffe28a', '#d0603a', '#5a1f2e'] },
 ];
-// battery voltage of the real 51.2 h run of 2026-12-11: [hours, mV]
-const BATTERY_RUN = [[0.0,4160],[0.9,4142],[1.9,4128],[2.8,4115],[3.7,4101],[4.7,4083],[5.6,4072],[6.5,4055],[7.5,4043],[8.4,4031],[9.3,4018],[10.3,4001],[11.2,3986],[12.1,3972],[13.0,3951],[14.0,3928],[14.9,3914],[15.8,3898],[16.8,3890],[17.7,3881],[18.6,3870],[19.6,3860],[20.5,3849],[21.4,3843],[22.4,3836],[23.3,3832],[24.2,3823],[25.2,3819],[26.1,3810],[27.0,3803],[28.0,3798],[28.9,3791],[29.8,3790],[30.7,3785],[31.7,3777],[32.6,3773],[33.5,3766],[34.5,3757],[35.4,3752],[36.3,3744],[37.3,3740],[38.2,3732],[39.1,3726],[40.1,3720],[41.0,3709],[41.9,3703],[42.9,3695],[43.8,3681],[44.7,3672],[45.6,3669],[46.6,3665],[47.5,3661],[48.4,3657],[49.4,3636],[50.3,3576],[51.2,3466]];
+// battery voltage of the real 56.3 h run of 2026-12-21: [hours, mV]
+const BATTERY_RUN = [[0.0,4131],[0.9,4107],[1.9,4094],[2.8,4080],[3.8,4071],[4.7,4056],[5.6,4046],[6.6,4034],[7.5,4024],[8.5,4010],[9.4,4000],[10.3,3985],[11.3,3973],[12.2,3952],[13.1,3931],[14.1,3918],[15.0,3908],[16.0,3896],[16.9,3890],[17.8,3881],[18.8,3872],[19.7,3866],[20.7,3859],[21.6,3849],[22.5,3843],[23.5,3837],[24.4,3833],[25.4,3826],[26.3,3820],[27.2,3814],[28.2,3809],[29.1,3800],[30.0,3797],[31.0,3791],[31.9,3790],[32.9,3786],[33.8,3780],[34.7,3774],[35.7,3767],[36.6,3764],[37.6,3755],[38.5,3752],[39.4,3744],[40.4,3741],[41.3,3737],[42.3,3729],[43.2,3726],[44.1,3718],[45.1,3707],[46.0,3703],[46.9,3695],[47.9,3681],[48.8,3673],[49.8,3672],[50.7,3670],[51.6,3668],[52.6,3658],[53.5,3642],[54.5,3584],[55.4,3490],[56.3,3343]];
 const THEMES = {
   Amber: { bg: '#0b0d12', bar: '#1a1e27', ink: '#f2f4f8', mid: '#c9cfdb', dim: '#8d95a5', line: '#2a2f3a', sel: '#ffcf5c', on: '#111' },
   Paper: { bg: '#f3f1ea', bar: '#dcd8cc', ink: '#1c1d20', mid: '#44464c', dim: '#74767d', line: '#cfcabd', sel: '#2f5fc4', on: '#fff' },
@@ -46,12 +46,12 @@ const albums = f => () => uniq('al').filter(al => TRACKS.some(t => t.al === al &
 const soundMenu = () => [option('Volume', range(-90, 6), ' dB'), option('Bass', range(-12, 12), ' dB'), option('Treble', range(-12, 12), ' dB')];
 const playbackMenu = () => [yesNo('Shuffle'), option('Repeat', ['Off', 'All', 'One'])];
 const benchPage = page('Battery Bench', [], drawBench);
-const powerPage = page('Power stats', ['Full battery run, 51.2 h', '', 'CPU boosted    4.2 %', 'CPU asleep     2.4 %', 'Storage on     0.26 %', 'Backlight on   0.12 %', '', 'Storage starts  1 per hour', 'Boosts        280 per hour']);
+const powerPage = page('Power stats', ['Full battery run, 56.3 h', '', 'CPU boosted    0.3 %', 'CPU asleep    25.6 %', 'Storage on     0.36 %', 'Backlight on   0.52 %', '', 'Storage starts  2 per hour', 'Boosts         64 per hour']);
 const files = () => [
   { l: '.rockbox', icon: '▸', more: true, go: open_('.rockbox', () => [{ l: 'config.cfg', icon: '≡', go: open_('config.cfg', () => [], { lines: ['volume: ' + set.Volume, 'shuffle: ' + (set.Shuffle === 'Yes' ? 'on' : 'off'), 'brightness: ' + set.Brightness, 'battery capacity: ' + set['Battery Capacity']] }) },
     { ...say('rockbox.ipod', 'This is what you are running'), icon: '≡' }]) },
   { l: 'Music', icon: '▸', more: true, go: open_('Music', () => uniq('a').map(a => ({ ...sub(a, albums(t => t.a === a)), icon: '▸' }))) },
-  { l: 'codec_test', icon: '▸', more: true, go: open_('codec_test', () => [{ ...page('song.m4a', ['test_codec, AAC-LC 128k', '', '28.6 MHz needed for realtime', '+1.1 MHz with DSP', '', 'Same cycles at 30 and 80 MHz']), icon: '♪' }]) },
+  { l: 'codec_test', icon: '▸', more: true, go: open_('codec_test', () => [{ ...page('song.m4a', ['test_codec, AAC-LC 128k', '', 'MHz needed for realtime:', 'one core    28.7', 'two cores   16.7', '', 'The CPU runs at 24 MHz']), icon: '♪' }]) },
   { ...benchPage, l: 'battery_bench.txt', icon: '≡' },
 ];
 const ROOT = { title: 'Rockbox', sel: 0, top: 0, items: () => [
@@ -67,10 +67,10 @@ const ROOT = { title: 'Rockbox', sel: 0, top: 0, items: () => [
     sub('Manage Settings', () => [{ l: 'Reset Settings', go: () => { Object.assign(set, DEFAULTS); splash('Settings reset'); } }])]),
   say('Recording', 'Nothing to record on a web page'),
   sub('Playlists', () => [sub('View Current Playlist', songs(() => true))]),
-  sub('Plugins', () => [say('Games', 'Removed: they were never played'), sub('Applications', () => [benchPage, page('Stopwatch', [], drawWatch)])]),
+  sub('Plugins', () => [say('Games', 'No games on this web page'), sub('Applications', () => [benchPage, page('Stopwatch', [], drawWatch)])]),
   sub('System', () => [
-    page('Rockbox Info', () => ['Version: 1deff32ec1-261215', 'Rockbox 4.0 + 8 patches', '', 'Buffer: 64 MB RAM', 'Battery: 3.7 V, ' + set['Battery Capacity'] + ' mAh', 'Disk: 60350 MB (iFlash)']),
-    page('Running Time', ['Best run:  51.2 h', 'Baseline:  49.1 h', '', 'Race to idle: 25 % less']),
+    page('Rockbox Info', () => ['Version: f2998852a9-261224', 'Rockbox 4.0 + 14 patches', '', 'Buffer: 64 MB RAM', 'Battery: 3.7 V, ' + set['Battery Capacity'] + ' mAh', 'Disk: 60350 MB (iFlash)']),
+    page('Running Time', ['Best run:  56.3 h', 'Baseline:  49.1 h', '', 'Race to idle: 25 % less']),
     sub('Debug', () => [powerPage, page('View disk info', ['iFlash-Platform iPod Adapters', 'Firmware: iFlash85', 'Size: 60350 MB', 'SSD detected: yes', 'DMA mode: UDMA 2', 'Power mgmt: unsupported'])])]),
   sub('Shortcuts', () => [powerPage, benchPage, sub('Sound Settings', soundMenu)]),
 ] };
@@ -190,7 +190,7 @@ function wpsBody(c) {
   }
   s += `<rect x="14" y="178" width="292" height="6" rx="3" fill="${c.line}"/><rect x="14" y="178" width="${(292 * p).toFixed(1)}" height="6" rx="3" fill="${c.sel}"/><circle cx="${(14 + 292 * p).toFixed(1)}" cy="181" r="5" fill="${c.ink}"/>`;
   s += T(14, 204, fmt(st.pos), 11, c.mid, 'mono') + T(306, 204, '-' + fmt(tr.len - st.pos), 11, c.mid, END + 'mono');
-  return s + T(160, 229, `vol ${set.Volume} dB · 30 MHz`, 9, c.dim, MID + 'mono');
+  return s + T(160, 229, `vol ${set.Volume} dB · 24 MHz`, 9, c.dim, MID + 'mono');
 }
 function listBody(c) {
   const m = top_();
@@ -218,8 +218,8 @@ function quickBody(c) {
     `<path d="M128,121 l-8,6 l8,6 Z M192,121 l8,6 l-8,6 Z M154,163 l6,8 l6,-8 Z" fill="${c.sel}"/>` + T(160, 60, 'MENU to leave', 11, c.dim, MID);
 }
 function drawBench(c) {
-  const X = h => 44 + h / 52 * 262, Y = v => 196 - (v - 3300) / 900 * 150;
-  let s = T(14, 38, '51.2 h, custom build', 12, c.ink, 'font-weight="600"') + T(306, 38, `${BATTERY_RUN[0][1]} → ${BATTERY_RUN[BATTERY_RUN.length - 1][1]} mV`, 11, c.dim, END + 'mono');
+  const X = h => 44 + h / 58 * 262, Y = v => 196 - (v - 3300) / 900 * 150;
+  let s = T(14, 38, '56.3 h, 24 MHz build', 12, c.ink, 'font-weight="600"') + T(306, 38, `${BATTERY_RUN[0][1]} → ${BATTERY_RUN[BATTERY_RUN.length - 1][1]} mV`, 11, c.dim, END + 'mono');
   for (const v of [3400, 3600, 3800, 4000, 4200]) s += `<path d="M44,${Y(v)} H306" stroke="${c.line}"/>` + T(38, Y(v) + 3.5, (v / 1000).toFixed(1), 10, c.dim, END + 'mono');
   for (const h of [0, 10, 20, 30, 40, 50]) s += T(X(h), 212, h, 10, c.dim, MID + 'mono');
   return s + `<path d="M${BATTERY_RUN.map(([h, v]) => `${X(h).toFixed(1)},${Y(v).toFixed(1)}`).join(' L')}" fill="none" stroke="${c.sel}" stroke-width="2.2" stroke-linejoin="round"/>` + T(175, 230, 'hours of playback · volts', 10, c.dim, MID);

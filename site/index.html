@@ -299,7 +299,7 @@ if (matchMedia('(hover: none) and (pointer: coarse)').matches) try {
   <div class="sep"></div>
   <div>
     <h1>POCKET iPOD</h1>
-    <p class="mono">iPod Video 5.5G · logic board 820-1975-A · Rockbox custom 1deff32ec1</p>
+    <p class="mono">iPod Video 5.5G · logic board 820-1975-A · Rockbox custom f2998852a9</p>
   </div>
 </header>
 
@@ -476,7 +476,7 @@ const silk = (x, y, t, fs = 9, rot = 0) =>
 // numbers labelled), ref/back-2005.png (5G board 820-1763-A, sharper chip markings).
 const BACK_HOT = [
   { r: [27, 260, 95, 92], nm: 'PortalPlayer PP5021C', c: 'read', ref: 'U12',
-    d: 'The SoC: 2× ARM7TDMI, 30 MHz normal / 80 MHz boost, core at a fixed 1.2 V. Marking "PP5021C-TDF" on the labelled photo. AAC-LC 128k needs ~28.6 M cycles per second of audio, so at 30 MHz it is awake ~97 % of the time. Race-to-idle (always 80 MHz) cost ~25 % battery.' },
+    d: 'The SoC: 2× ARM7TDMI, 24 MHz normal (30 in stock Rockbox) / 80 MHz boost, core at a fixed 1.2 V. Marking "PP5021C-TDF" on the labelled photo. AAC-LC 128k took ~28.7 M cycles per second of audio on one core. With both cores sharing the work the main one needs ~16.7 M, so 24 MHz is enough and it sleeps 26 % of the time.' },
   { r: [160, 75, 115, 105], nm: 'Broadcom BCM2722', c: 'read', ref: 'U8',
     d: 'Video processor (Broadcom logo + "BCM2722" on the 2005 board). On the 5G it owns the LCD: Rockbox hands it the framebuffer (lcd-video.c) and puts it to sleep after the backlight (HAVE_LCD_SLEEP).' },
   { r: [160, 208, 120, 107], nm: 'SDRAM', c: 'read', ref: 'U17',
@@ -496,8 +496,8 @@ const BACK_HOT = [
   { r: [477, 418, 60, 27], nm: 'Battery connector', c: 'read', ref: 'J6',
     d: 'Battery connector (labelled photo). In the other 5.5G photo it is gone: only pads and the outline are left, as if the battery wires had been soldered on directly.' },
   { r: [160, 420, 220, 65], nm: '30-pin dock connector', c: 'read', ref: 'J7',
-    d: 'USB, charging, line-out and serial. Rockbox USB mode works well on a CPU-controller port of the PC. "Line Out" is on by default and costs ~0.5 mA.' },
-  { r: [33, 225, 37, 25], nm: 'Crystal', c: 'likely', ref: 'Y3', d: 'Clock reference. The PLL (120 MHz ÷ 4 = 30 MHz normal, 160 ÷ 2 = 80 MHz boost) starts from a crystal.' },
+    d: 'USB, charging, line-out and serial. Rockbox USB mode works well on a CPU-controller port of the PC. "Line Out" is on by default and costs ~0.5 mA: switched off here.' },
+  { r: [33, 225, 37, 25], nm: 'Crystal', c: 'likely', ref: 'Y3', d: 'Clock reference. Normal speed is now 24 MHz, straight from a crystal, with the PLL off. The PLL only runs for the 80 MHz boost (160 ÷ 2).' },
   { r: [130, 115, 23, 28], nm: 'Crystal', c: 'likely', ref: 'Y4', d: 'Second clock reference, next to the BCM2722.' },
 ];
 // Raised components: r = footprint in the drawing's units, h = height in px (3.6 px = 1 mm; heights are
@@ -610,9 +610,9 @@ const FRONT_HOT = [
   { r: [335, 185, 355, 360], a: [645, 357], z: 2, lift: 67, dy: -14, nm: 'Metal plate', c: 'unknown', ref: '',
     d: 'Stamped metal plate around the centre switch, with a tab to the board edge. Function not confirmed (shield / support for the wheel).' },
   { r: [88, 75, 82, 82], nm: 'Linear LTC4066', c: 'read', ref: 'U2',
-    d: 'USB power manager + Li-ion charger (Linear logo, "4066" marking). Charges the ~3000 mAh replacement battery from USB.' },
+    d: 'USB power manager + Li-ion charger (Linear logo, "4066" marking). Charges the replacement battery from USB, and can report the battery current to Rockbox.' },
   { r: [885, 230, 95, 95], nm: 'Wolfson WM8758', c: 'read', ref: 'U5',
-    d: 'The audio codec: DAC, headphone amp, line out ("WM8758BG" on the sharp photo). Rockbox: HAVE_WM8758, driver firmware/drivers/audio/wm8758.c. Every bit of music ends up here; "Line Out" left on costs ~0.5 mA.' },
+    d: 'The audio codec: DAC, headphone amp, line out ("WM8758BG" on the sharp photo). Rockbox: HAVE_WM8758, driver firmware/drivers/audio/wm8758.c. Every bit of music ends up here; "Line Out" left on costs ~0.5 mA, so it is off.' },
   { r: [810, 640, 110, 100], nm: 'SST 39WF800A flash', c: 'read', ref: 'U1',
     d: '8 Mbit = 1 MB NOR flash ("SST39WF800A"), matching FLASH_SIZE 0x100000 in Rockbox\'s ipodvideo.h. It holds Apple\'s boot code, which loads the bootloader from the firmware partition on the iFlash. Rockbox never needs to touch it.' },
   { r: [840, 760, 75, 70], nm: 'Unidentified', c: 'unknown', ref: 'U7', d: 'Marking not legible in the photos.' },
@@ -722,7 +722,7 @@ const IFLASH_FRONT_HOT = [
   { r: [38, 360, 324, 332], nm: 'SD card slot', c: 'read', ref: '',
     d: 'Full-size SD slot under a metal cover. Card: Lexar 800x PRO SDXC UHS-I 64 GB. The adapter presents it to the iPod as a single ATA disk of 60350 MB.' },
   { r: [397, 430, 243, 276], nm: 'Controller (under epoxy)', c: 'unknown', ref: '',
-    d: 'The SD-to-ATA bridge is potted in black epoxy (glob top), so its marking is hidden. It reports "iFlash-Platform iPod Adapters", firmware iFlash85, UDMA 0–5, CFA, and no ATA power management. Rockbox runs it at UDMA 2 and, since it is detected as an SSD, writes use DMA too. Rockbox still cuts its power when idle: powered only 0.26 % of playback time.' },
+    d: 'The SD-to-ATA bridge is potted in black epoxy (glob top), so its marking is hidden. It reports "iFlash-Platform iPod Adapters", firmware iFlash85, UDMA 0–5, CFA, and no ATA power management. Rockbox runs it at UDMA 2 and, since it is detected as an SSD, writes use DMA too. Rockbox still cuts its power when idle: powered only 0.36 % of playback time.' },
   { r: [206, 733, 276, 58], nm: 'ZIF connector', c: 'read', ref: '',
     d: 'Takes the drive ribbon, which goes to J4 on the logic board. Reseating this cable on 2026-12-08 ended the DD10/DD11 bit flips.' },
   { r: [72, 28, 183, 182], nm: 'Hologram sticker', c: 'read', ref: '', d: 'Authenticity sticker.' },
@@ -950,13 +950,13 @@ const PARTS = [
     faces: () => [{ html: lcdSVG() }],
     info: { sub: '2.5" TFT · 320 × 240 · 16-bit color',
       sections: [['Try it', ['The screen works here too: ↑ ↓ Enter, M = menu, Space = play, L = key lock.']], ['How Rockbox drives it', ['The PP5021C does not talk to the panel directly: frames go to the BCM2722 (<code>lcd-video.c</code>), which can be put to sleep after the backlight goes off (<code>HAVE_LCD_SLEEP</code>).']],
-        ['Power', ['Backlight was on only <b>0.1 %</b> of playback time in the 51 h run: the screen is not where the battery goes.', 'Owner setting: brightness 32 (max).']]] } },
+        ['Power', ['Backlight was on only <b>0.5 %</b> of playback time in the 56 h run: the screen is not where the battery goes.', 'Owner setting: brightness 10 of 32, with a white theme that stays readable.']]] } },
   { id: 'board', name: 'Logic board', x: 2.9, y: 54, w: 56, h: 48, z: 2.0, rad: 4, board: true, core: { color: '#2c5a33', clip: BOARD_CLIP },
     faces: () => [{ html: boardFrontSVG(), cls: 'front' }, { html: boardBackSVG(), cls: 'back' }],
     info: { sub: '820-1975-A · ©2006 · iPod Video 5.5G · chip side shown from a 2005 board (same layout)',
-      sections: [['Main chips', ['<b>PP5021C</b> (U12): 2× ARM7TDMI, 30 MHz normal / 80 MHz boost.', '<b>SDRAM</b> (U17): 64 MB main memory.', '<b>BCM2722</b> (U8): video processor, drives the LCD.', '<b>PCF50607</b> (U10): power management, fixed 1.2 V core. Rockbox calls it a PCF50605.', '<b>WM8758</b> (U5, button side): audio codec.', '<b>SST39WF800A</b> (U1, button side): 1 MB boot flash.', '<b>LTC4066</b> (U2, button side): USB power + charger.']],
+      sections: [['Main chips', ['<b>PP5021C</b> (U12): 2× ARM7TDMI, 24 MHz normal / 80 MHz boost.', '<b>SDRAM</b> (U17): 64 MB main memory.', '<b>BCM2722</b> (U8): video processor, drives the LCD.', '<b>PCF50607</b> (U10): power management, fixed 1.2 V core. Rockbox calls it a PCF50605.', '<b>WM8758</b> (U5, button side): audio codec.', '<b>SST39WF800A</b> (U1, button side): 1 MB boot flash.', '<b>LTC4066</b> (U2, button side): USB power + charger.']],
         ['Connectors', ['J4 drive (→ iFlash) · LCD · J5 click wheel · J1V headphone + hold switch · J6 battery · J7 dock.']],
-        ['Battery findings', ['AAC-LC 128k needs ~28.6 M cycles per second of audio: the CPU is awake ~97 % of the time at 30 MHz.', 'Race-to-idle (always 80 MHz) cost ~25 % battery: the clock costs power even while the core sleeps.']],
+        ['Battery findings', ['Stock Rockbox decodes AAC on one core, awake ~98 % of the time at 30 MHz.', 'Now both cores share the work, so <b>24 MHz</b> is enough: <b>+14&nbsp;%</b> battery life.', 'Dropped: always 80 MHz (about 25 % less battery life) and a lower core voltage (it froze).']],
         ['Tip', ['<b>Flip</b> for the chip side, <b>Separate</b> lifts the metal plate.']]] } },
   { id: 'frame', name: 'Metal frame', x: .4, y: .4, w: 61, h: 102.7, z: 1, rad: 0, twoSided: true, hz: 4,
     core: { color: '#8d9093', clip: `path(evenodd, '${framePath(px(61) / 618)}')`, z: [-3.4, -2.4, -1.4, -.4, .6, 1.6, 2.6, 3.4] },
@@ -967,14 +967,14 @@ const PARTS = [
   { id: 'iflash', name: 'iFlash + SD', x: 3.9, y: 20, w: 54, h: 70.4, z: 0, rad: 0, twoSided: true, core: { color: '#34352c', clip: IFLASH_CLIP },
     faces: () => [{ html: iflashFrontSVG(), cls: 'front' }, { html: iflashBackSVG(), cls: 'back' }],
     info: { sub: 'iFlash-Solo v1 (fw iFlash85) + Lexar 800x PRO 64 GB SDXC',
-      sections: [['Instead of the hard drive', ['Shows up as an ATA drive: "iFlash-Platform iPod Adapters", 60350 MB, SSD detected, UDMA 2 for reads <i>and</i> writes.', 'No ATA power management, but Rockbox cuts its power anyway: storage powered only <b>0.26 %</b> of the time, ~1 power-on per hour.']],
+      sections: [['Instead of the hard drive', ['Shows up as an ATA drive: "iFlash-Platform iPod Adapters", 60350 MB, SSD detected, UDMA 2 for reads <i>and</i> writes.', 'No ATA power management, but Rockbox cuts its power anyway: storage powered only <b>0.36 %</b> of the time, ~2 power-ons per hour.']],
         ['The bit-flip story', ['Corrupted names in <code>/.rockbox</code> had bit 0x04/0x08 cleared in the high byte → ATA lines DD10/DD11. Reseating the ZIF cable fixed it: ~8.5 GiB stress-tested with zero flips.']],
         ['Tip', ['<b>Separate</b> pulls the SD card out and lifts the ZIF connector, <b>Flip</b> shows the back.']]] } },
   { id: 'battery', name: 'Battery', x: 4.1, y: 25.5, w: 53.5, h: 73, z: -2.5, rad: 4, slab: { n: 8, color: '#8a8e94' },
     faces: () => [{ html: batterySVG() }],
     info: { sub: 'Li-ion replacement · ~3000 mAh (stock: 400–600 mAh)',
-      sections: [['Measured', ['Baseline v4.0: <b>49.1 h</b> · custom build: <b>51.2 h</b> from a full charge.', 'Race-to-idle experiment: ~25 % less.']],
-        ['Rockbox', ['ipodvideo measures voltage only, no current. Custom % table (patch 0007) from the baseline run: 3373 … 4110 mV.', 'Still on the list: turning off Accessory Power (~1.5 mA) and Line Out (~0.5 mA).']]] } },
+      sections: [['Measured', ['Stock Rockbox 4.0: <b>49.1 h</b> · final version: <b>56.3 h</b>.', 'Between the same two voltages: <b>+14&nbsp;%</b>.']],
+        ['Rockbox', ['Battery level and time left are tuned to this battery, from the measured runs.', 'The charger chip reports the current: ~25 mA while playing with the screen off (not calibrated).', 'Accessory Power (~1.5 mA) and Line Out (~0.5 mA) are switched off.']]] } },
   { id: 'back', name: 'Back shell', x: 0, y: 0, w: DW, h: DH, z: -5.5, rad: 21,
     walls: { n: EDGE, step: 1, color: '#c3c7cc' }, top: backTopSVG,
     faces: () => [{ html: backShellInnerSVG(), cls: 'front' }, { html: backShellOuterSVG(), cls: 'back' }],
@@ -1009,7 +1009,7 @@ const CO = {
     { side: 'back', x: .693, y: .783, w: .3, h: .2, label: 'Red mark', nm: 'Red pen mark', d: 'A line of red ink on this very frame. Probably a check mark from the factory or from a repair.', c: 'likely' },
     { side: 'back', x: .268, y: .989, w: .3, h: .2, label: 'Black pads', nm: 'Black pads', d: 'Two soft-looking black pieces beside the dock connector. Purpose not identified.', c: 'unknown' }],
   battery: [{ side: 'front', x: .075, y: 1.025, w: .3, h: .2, z: 4, label: 'Battery flex', nm: 'Battery flex', ref: 'BW-6160229FPC', d: 'Goes to J6 on the logic board, folded over the cell.', c: 'read' },
-    { side: 'front', x: .7, y: .45, label: '~3000 mAh cell', nm: 'Li-ion cell', d: 'Replacement cell, config "battery capacity: 2900". 51.2 h of playback measured.', c: 'read' }],
+    { side: 'front', x: .7, y: .45, label: '~3000 mAh cell', nm: 'Li-ion cell', d: 'Replacement cell, config "battery capacity: 2900". 56.3 h of playback measured.', c: 'read' }],
   back: [{ side: 'front', x: .883, y: .19, z: 9, w: .22, h: .14, label: 'Clicker', nm: 'Clicker (LS1)', d: 'Marked "PUI" on the flex of the headphone jack: probably the tiny speaker that makes the click-wheel sound.', c: 'likely' },
     { side: 'top', x: .22, y: 0, z: 14.5, w: .24, h: .12, label: 'Hold switch', nm: 'Hold switch', d: 'On the top edge. Its flex goes to J1V on the logic board. The hold line always reads "unlocked" since a drop: IPOD_NO_HOLD_SWITCH + software lock.', c: 'read' },
     { side: 'top', x: .875, y: 0, z: 14.5, w: .24, h: .12, label: 'Headphone jack', nm: 'Headphone jack', d: 'On the top edge, on the same flex as the hold switch. Driven by the WM8758 on the logic board.', c: 'read' },
@@ -1308,7 +1308,7 @@ function renderInfo() {
   const i = sel < 0 ? -1 : sel;
   if (i < 0) {
     info.innerHTML = `<h2>iPod Video 5.5G</h2><div class="sub">2006 · PortalPlayer PP5021C · 64 MB · Rockbox</div>
-      <h3>This iPod</h3><ul><li>Hard drive swapped for an <b>iFlash + 64 GB SD</b>.</li><li>Battery swapped for <b>~3000 mAh</b>: 51.2 h of playback.</li><li>Hold switch broken → software key lock (⏮ + ⏭).</li><li>Runs a custom Rockbox (v4.0 + 8 patches).</li></ul>
+      <h3>This iPod</h3><ul><li>Hard drive swapped for an <b>iFlash + 64 GB SD</b>.</li><li>Battery swapped for <b>~3000 mAh</b>: 56 h of playback, up from 49.</li><li>Hold switch broken → software key lock (⏮ + ⏭).</li><li>Runs a custom Rockbox (v4.0 + 14 patches), <b>+14&nbsp;%</b> battery life.</li></ul>
       <h3>Try it</h3><ul><li>In the <b>Front</b> view the iPod works: drag around the wheel, or scroll over it, and press its buttons. Hold MENU for the quick screen.</li><li>Keys: ↑ ↓ Enter, M = menu, Space = play, L = key lock.</li></ul>
       <div class="hint">Click a part to explore it. Drag to rotate.</div>`;
   } else {

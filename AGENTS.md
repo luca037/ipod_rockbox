@@ -284,8 +284,8 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   full wall charge with Battery Bench started first; compare with the 51.2 h run of `custom` (2026-12-11) over equal voltages.
 
 - 2026-12-21: README.md added, with a video of the iPod's exploded view (`docs/media/`). It's made by a separate local project,
-  `~/Documents/ipod_exploded` (see its AGENT.md): `node tools/video/record.mjs` there, then compress to < 10 MB. The video still says
-  51.2 h and build `1deff32ec1`: make it again when the build is final.
+  `~/Documents/ipod_exploded` (see its AGENT.md): `node tools/video/record.mjs` there, then compress to < 10 MB. Last made on
+  2026-12-26, for the final build.
 - 2026-12-21: the exploded view itself is public at **https://luca037.github.io/ipod_rockbox/** (GitHub Pages; this repo stays private, only `site/` is
   published, by `.github/workflows/pages.yml` on every push that changes it). Don't edit `site/` by hand: change `~/Documents/ipod_exploded`,
   then `python3 tools/site/build.py ~/Documents/ipod_rockbox/site` there. Phones get the real page since 2026-12-22 (tested by the owner on an iPhone: no crashes); if it crashes, the reload shows `phone.html` with the video.
@@ -374,7 +374,7 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   (right for 30 MHz). Only that value differs from `3a0b919fb0`. Backup before it: `backups/rockbox-3a0b919fb0-261223-24mhz-2/`. Patch 0009 applies after 0006 + 0009/0010 of `patches/`, without 0007/0008.
 - 2026-12-26: **owner declared `f2998852a9-261224` the final version.** README.md rewritten as a simple presentation of the result; its figures (light + dark SVG in `docs/media/`) are drawn from the
   logs by `tools/readme_figures.py`: rerun it after changing them. Checked: v4.0-final + patches 0001-0008, experiments 0002/0005/0006, 0009, 0010, experiments 0009 = exactly `exp/24mhz`.
-  The video, its preview and the public page still show 51.2 h / `1deff32ec1`: to be remade in `~/Documents/ipod_exploded` if the owner wants.
+  The public page, the video and its preview were updated to this build the same day (56.3 h, 24 MHz, +14 %).
 
 ## Backlog
 
