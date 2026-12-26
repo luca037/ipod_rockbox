@@ -115,4 +115,4 @@ disabled.
 - [`tools/`](tools): log analysis, and the emulator used to test the decoder on a PC
 - [`AGENTS.md`](AGENTS.md): the complete project diary
 
-The figures are drawn from the logs by [`tools/readme_figures.py`](tools/readme_figures.py). The video shows an earlier version, with 51 hours.
+The figures are drawn from the logs by [`tools/readme_figures.py`](tools/readme_figures.py).
