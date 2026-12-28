@@ -377,6 +377,12 @@ Packages needed on Fedora: `sudo dnf install texinfo automake autoconf libtool s
   The public page, the video and its preview were updated to this build the same day (56.3 h, 24 MHz, +14 %).
 - 2026-12-26: repo made public, `LICENSE` added: GPL v2 or later (like Rockbox) for patches, tools, measurements and notes; PodOneWhite stays CC-BY-SA. The exploded view (`site/`, video) isn't
   covered by the README's license note: the owner hasn't chosen one for it.
+- 2026-12-28: **text on the USB screen, INSTALLED and working** (owner's request: status of the automatic music sync done by a home server). `HAVE_USB_MESSAGE`: `firmware/usb_message.c`,
+  `usb_storage.c`, `apps/gui/usb_screen.c`; commit `4d594bda62` on `exp/24mhz`, patch `experiments/0010` (applies after everything else). The computer sends the text in vendor SCSI commands (0xD5, 14
+  characters each, no data phase, so other firmware just rejects them; format in `firmware/export/usb_message.h`). The iPod runs `f2998852a9M-261228`, built from the same code just before the
+  commit (zip in `backups/builds/`, backup of the previous `.rockbox/`: `backups/rockbox-f2998852a9-261224-24mhz/`). The sending tool is in the owner's music library project, not here. It must open
+  the disk **read-only**: closing a disk opened for writing makes udev re-add its partitions, which restarted the sync in a loop. In the first test the server froze while the iPod was
+  connecting, before anything was sent: cause unknown, seen once. The README leaves this feature out on purpose (owner's choice).
 
 ## Backlog
 

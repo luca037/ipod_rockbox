@@ -1,0 +1,344 @@
+From 4d594bda62d9c581ef9c04e5be622c781ea76063 Mon Sep 17 00:00:00 2001
+From: luca <lucapiai98@proton.me>
+Date: Mon, 28 Dec 2026 11:27:18 +0100
+Subject: [PATCH] usb: show a text from the computer on the USB screen
+ (ipodvideo)
+
+While connected, the computer owns the disk, so it can't leave a file for
+Rockbox to show. Let it send up to 127 characters inside vendor-specific
+SCSI commands (0xD5) instead, drawn below the USB logo. The commands have no
+data phase, so firmware that doesn't know them just rejects them.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ apps/gui/usb_screen.c              | 71 ++++++++++++++++++++++++++++++
+ firmware/SOURCES                   |  3 ++
+ firmware/export/config/ipodvideo.h |  3 ++
+ firmware/export/usb_message.h      | 44 ++++++++++++++++++
+ firmware/usb_message.c             | 69 +++++++++++++++++++++++++++++
+ firmware/usbstack/usb_storage.c    | 11 +++++
+ 6 files changed, 201 insertions(+)
+ create mode 100644 firmware/export/usb_message.h
+ create mode 100644 firmware/usb_message.c
+
+diff --git a/apps/gui/usb_screen.c b/apps/gui/usb_screen.c
+index e16428e1e..9e7698711 100644
+--- a/apps/gui/usb_screen.c
++++ b/apps/gui/usb_screen.c
+@@ -21,6 +21,7 @@
+ 
+ #include <stdio.h>
+ #include <stdbool.h>
++#include <string.h>
+ #include "action.h"
+ #include "font.h"
+ #ifdef HAVE_REMOTE_LCD
+@@ -42,6 +43,9 @@
+ #include "playlist.h"
+ #include "misc.h"
+ #include "icons.h"
++#ifdef HAVE_USB_MESSAGE
++#include "usb_message.h"
++#endif
+ 
+ #include "bitmaps/usblogo.h"
+ 
+@@ -66,10 +70,22 @@ static int handle_usb_events(void)
+     int next_update=0;
+ #endif /* STORAGE_MMC */
+ 
++#ifdef HAVE_USB_MESSAGE
++    static unsigned int message_drawn;
++#endif
++
+     /* Don't return until we get SYS_USB_DISCONNECTED or SYS_TIMEOUT */
+     while(1)
+     {
+         int button;
++#ifdef HAVE_USB_MESSAGE
++        /* New text from the computer: redraw (this also lights the screen) */
++        if (message_drawn != usb_message_serial())
++        {
++            message_drawn = usb_message_serial();
++            break;
++        }
++#endif
+ #ifdef USB_ENABLE_HID
+         if (usb_hid)
+         {
+@@ -125,6 +141,9 @@ struct usb_screen_vps_t
+ #ifdef USB_ENABLE_HID
+     struct viewport title;
+ #endif
++#ifdef HAVE_USB_MESSAGE
++    struct viewport message;
++#endif
+ };
+ 
+ static void usb_screen_fix_viewports(struct screen *screen,
+@@ -200,7 +219,42 @@ static void usb_screen_fix_viewports(struct screen *screen,
+         }
+     }
+ #endif
++#ifdef HAVE_USB_MESSAGE
++    /* everything below the logo */
++    struct viewport *message = &usb_screen_vps->message;
++    *message = *parent;
++    message->y = logo->y + logo->height + font_get(parent->font)->height;
++    message->height = MAX(0, parent->y + parent->height - message->y);
++    message->flags |= VP_FLAG_ALIGN_CENTER;
++
++    /* Font files are closed during USB: get every character we may need
++     * into the font's cache now */
++    char ascii[2] = " ";
++    for (ascii[0] = ' '; ascii[0] <= '~'; ascii[0]++)
++        font_getstringsize(ascii, NULL, NULL, message->font);
++#endif
++}
++
++#ifdef HAVE_USB_MESSAGE
++static void usb_screen_draw_message(struct screen *screen,
++                                    struct viewport *vp)
++{
++    char line[USB_MESSAGE_MAX + 1];
++    const char *text = usb_message_text();
++
++    screen->set_viewport(vp);
++    for (int y = 0; *text && y < screen->getnblines(); y++)
++    {
++        size_t len = strcspn(text, "\n");
++        memcpy(line, text, len);
++        line[len] = '\0';
++        screen->puts(0, y, line);
++        text += len;
++        if (*text)
++            text++;
++    }
+ }
++#endif
+ 
+ static void usb_screens_draw(struct usb_screen_vps_t *usb_screen_vps_ar)
+ {
+@@ -228,6 +282,17 @@ static void usb_screens_draw(struct usb_screen_vps_t *usb_screen_vps_ar)
+         screen->bmp(logos[i], 0, 0);
+         if (i == SCREEN_MAIN)
+         {
++#ifdef HAVE_USB_MESSAGE
++            /* takes the place of the keypad mode line */
++            if (*usb_message_text())
++            {
++#ifdef USB_ENABLE_HID
++                screen->scroll_stop_viewport(&usb_screen_vps->title);
++#endif
++                usb_screen_draw_message(screen, &usb_screen_vps->message);
++            }
++            else
++#endif
+ #ifdef USB_ENABLE_HID
+             if (usb_hid)
+             {
+@@ -239,6 +304,8 @@ static void usb_screens_draw(struct usb_screen_vps_t *usb_screen_vps_ar)
+                         str(keypad_mode_name_get(usb_keypad_mode)));
+                 screen->puts_scroll(0, 0, modestring);
+             }
++#else
++            {}
+ #endif /* USB_ENABLE_HID */
+         }
+         screen->set_viewport(parent);
+@@ -297,6 +364,10 @@ void gui_usb_screen_run(bool early_usb)
+         font_disable_all();
+     }
+ 
++#ifdef HAVE_USB_MESSAGE
++    usb_message_clear(); /* left from the last connection */
++#endif
++
+     usb_acknowledge(SYS_USB_CONNECTED_ACK);
+ 
+     while (1)
+diff --git a/firmware/SOURCES b/firmware/SOURCES
+index fe6a3b4f6..a48dab50f 100644
+--- a/firmware/SOURCES
++++ b/firmware/SOURCES
+@@ -35,6 +35,9 @@ target/hosted/debug-hosted.c
+ #endif
+ system.c
+ usb.c
++#ifdef HAVE_USB_MESSAGE
++usb_message.c
++#endif
+ #if defined(ROCKBOX_HAS_LOGF) || defined(ROCKBOX_HAS_LOGDISKF)
+ logf.c
+ #endif /* ROCKBOX_HAS_LOGF */
+diff --git a/firmware/export/config/ipodvideo.h b/firmware/export/config/ipodvideo.h
+index c10e69609..b2a15dd1d 100644
+--- a/firmware/export/config/ipodvideo.h
++++ b/firmware/export/config/ipodvideo.h
+@@ -225,6 +225,9 @@
+ #ifndef BOOTLOADER
+ #define HAVE_POWERSTATS
+ 
++/* Custom: the computer can show a text on the USB screen (usb_message.h) */
++#define HAVE_USB_MESSAGE
++
+ /* Custom: the normal CPU speed is 24 MHz straight from the crystal, with the
+  * PLL switched off, instead of 30 MHz from the PLL. AAC only keeps up because
+  * its filter bank runs on the second core. */
+diff --git a/firmware/export/usb_message.h b/firmware/export/usb_message.h
+new file mode 100644
+index 000000000..0e013b104
+--- /dev/null
++++ b/firmware/export/usb_message.h
+@@ -0,0 +1,44 @@
++/***************************************************************************
++ *             __________               __   ___.
++ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
++ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
++ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
++ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
++ *                     \/            \/     \/    \/            \/
++ *
++ * Text sent by the computer over USB, shown on the USB screen.
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ *
++ ****************************************************************************/
++#ifndef USB_MESSAGE_H
++#define USB_MESSAGE_H
++
++/* The computer sends the text inside vendor-specific 16-byte SCSI commands
++ * without a data phase, so firmware that doesn't know them just answers
++ * "invalid command" and nothing gets out of step.
++ *   byte 0      USB_MESSAGE_OPCODE
++ *   byte 1      USB_MESSAGE_FIRST and/or USB_MESSAGE_LAST
++ *   bytes 2-15  the next 14 characters (ASCII, '\n' = new line, 0 = padding)
++ * The text is shown when the LAST command arrives. An empty text clears it. */
++#define USB_MESSAGE_OPCODE 0xd5
++#define USB_MESSAGE_FIRST  0x01
++#define USB_MESSAGE_LAST   0x02
++#define USB_MESSAGE_CHARS  14
++
++#define USB_MESSAGE_MAX    127 /* longer texts are cut */
++
++void usb_message_receive(const unsigned char *command);
++void usb_message_clear(void);
++/* Text on show ("" = none) */
++const char *usb_message_text(void);
++/* Changes every time the text does */
++unsigned int usb_message_serial(void);
++
++#endif /* USB_MESSAGE_H */
+diff --git a/firmware/usb_message.c b/firmware/usb_message.c
+new file mode 100644
+index 000000000..5ceaa9321
+--- /dev/null
++++ b/firmware/usb_message.c
+@@ -0,0 +1,69 @@
++/***************************************************************************
++ *             __________               __   ___.
++ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
++ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
++ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
++ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
++ *                     \/            \/     \/    \/            \/
++ *
++ * Text sent by the computer over USB, shown on the USB screen.
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
++ * KIND, either express or implied.
++ *
++ ****************************************************************************/
++#include <string.h>
++#include "usb_message.h"
++
++/* Written by the USB thread, read by the main thread. Both run on the main
++ * core and Rockbox threads only switch when they yield, so no lock is needed. */
++static char incoming[USB_MESSAGE_MAX + 1];
++static char shown[USB_MESSAGE_MAX + 1];
++static size_t length;
++static unsigned int serial;
++
++void usb_message_receive(const unsigned char *command)
++{
++    if (command[1] & USB_MESSAGE_FIRST)
++        length = 0;
++
++    for (int i = 2; i < 2 + USB_MESSAGE_CHARS && command[i]; i++)
++    {
++        unsigned char c = command[i];
++        if (length >= USB_MESSAGE_MAX)
++            break;
++        if (c != '\n' && (c < ' ' || c > '~'))
++            c = '?';
++        incoming[length++] = c;
++    }
++
++    if (command[1] & USB_MESSAGE_LAST)
++    {
++        incoming[length] = '\0';
++        strcpy(shown, incoming);
++        length = 0;
++        serial++;
++    }
++}
++
++void usb_message_clear(void)
++{
++    length = 0;
++    shown[0] = '\0';
++    serial++;
++}
++
++const char *usb_message_text(void)
++{
++    return shown;
++}
++
++unsigned int usb_message_serial(void)
++{
++    return serial;
++}
+diff --git a/firmware/usbstack/usb_storage.c b/firmware/usbstack/usb_storage.c
+index 550c262ee..92296bee5 100644
+--- a/firmware/usbstack/usb_storage.c
++++ b/firmware/usbstack/usb_storage.c
+@@ -31,6 +31,9 @@
+ /* Needed to get at the audio buffer */
+ #include "audio.h"
+ #include "usb_storage.h"
++#ifdef HAVE_USB_MESSAGE
++#include "usb_message.h"
++#endif
+ #if CONFIG_RTC
+ #include "timefuncs.h"
+ #endif
+@@ -1325,6 +1328,14 @@ static void handle_scsi(struct command_block_wrapper* cbw)
+             break;
+ #endif /* CONFIG_RTC */
+ 
++#ifdef HAVE_USB_MESSAGE
++        case USB_MESSAGE_OPCODE:
++            /* before send_csw(), which reuses the command's buffer */
++            usb_message_receive(cbw->command_block);
++            send_csw(UMS_STATUS_GOOD);
++            break;
++#endif
++
+         default:
+             logf("scsi unknown cmd %x",cbw->command_block[0x0]);
+             send_csw(UMS_STATUS_FAIL);
+-- 
+2.98.0
+
